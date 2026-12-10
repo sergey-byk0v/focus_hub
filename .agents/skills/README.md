@@ -1,7 +1,7 @@
 # Front-end Design Skills
 
 Vendored design/UI skills for agent-assisted front-end work on Focus Hub
-(popup, block page, planner). Each subfolder is a self-contained skill
+(popup, block page, dashboard). Each subfolder is a self-contained skill
 (`SKILL.md` + optional `LICENSE`/`references/`).
 
 ## Source

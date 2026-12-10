@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Focus Hub — Dashboard</title>
+  <link rel="stylesheet" href="aero.css">
+  <link rel="stylesheet" href="dashboard.css">
+</head>
+<body class="aero">
+  <div id="page">
+    <header id="topbar" class="aero-strip">
+      <h1><span class="brand-dot aero-glow-dot"></span>Focus Hub</h1>
+      <span class="date" id="date-label"></span>
+      <span class="spacer"></span>
+      <button id="goto-reading" class="aero-btn glass" type="button">Reading list</button>
+    </header>
+
+    <main id="grid">
+      <section class="area-focus">
+        <div class="focus-track aero-track aero-scene st-idle" id="track-card">
+          <div class="track-head">
+            <div class="head-left">
+              <span class="head-kicker"><span class="aero-led"></span><span id="kicker">Focus session</span></span>
+              <span class="track-time aero-digits" id="sw-time">0:00:00</span>
+            </div>
+            <div class="aero-seg mini aero-strip" id="scope-seg">
+              <button type="button" data-scope="day" class="active">Today</button>
+              <button type="button" data-scope="week">Week</button>
+            </div>
+          </div>
+          <canvas id="track-canvas"></canvas>
+          <div class="track-ctl">
+            <button class="aero-btn track-play" id="play-btn" type="button"></button>
+            <button class="aero-btn glass track-stop" id="stop-btn" type="button" title="Stop and log session">
+              <svg viewBox="0 0 10 10"><rect width="10" height="10" rx="1.5" fill="currentColor"/></svg>
+            </button>
+            <span class="goal-left" id="goal-left"></span>
+          </div>
+        </div>
+
+        <div class="focus-side">
+          <div class="aero-pane-lite aero-sheen pane week-pane">
+            <div class="pane-h aero-pane-head"><h2 class="aero-tick">This week</h2><span class="right wk-total" id="wk-total"></span></div>
+            <div class="week-body">
+              <div class="wk-plot" id="week-bars"></div>
+              <div class="wk-days" id="week-days"></div>
+              <div class="wk-meter aero-field"><div class="aero-vfill" id="wk-meter"></div></div>
+            </div>
+          </div>
+          <div class="aero-pane-lite aero-sheen pane">
+            <div class="pane-h aero-pane-head"><h2 class="aero-tick">Goals</h2></div>
+            <div class="goals-body" id="goals">
+              <div class="goal-row"><label for="goal-daily">Daily</label>
+                <div class="stepper">
+                  <button class="aero-btn glass" type="button" data-goal="dailyMin" data-dir="-1" aria-label="Decrease daily goal">&#8722;</button>
+                  <input class="aero-field" id="goal-daily" readonly>
+                  <button class="aero-btn glass" type="button" data-goal="dailyMin" data-dir="1" aria-label="Increase daily goal">+</button>
+                </div>
+              </div>
+              <div class="goal-row"><label for="goal-weekly">Weekly</label>
+                <div class="stepper">
+                  <button class="aero-btn glass" type="button" data-goal="weeklyMin" data-dir="-1" aria-label="Decrease weekly goal">&#8722;</button>
+                  <input class="aero-field" id="goal-weekly" readonly>
+                  <button class="aero-btn glass" type="button" data-goal="weeklyMin" data-dir="1" aria-label="Increase weekly goal">+</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="area-tl aero-pane aero-sheen pane" id="timeline-panel">
+        <div class="pane-h aero-pane-head">
+          <h2 class="aero-tick">Today</h2>
+          <span class="right"><button id="clear-slots-btn" class="aero-btn glass mini clear-btn" type="button">Clear all</button></span>
+        </div>
+        <div class="tl-range range-control aero-rule-b">
+          <span>From</span>
+          <div class="stepper">
+            <button class="aero-btn glass stepper-btn" type="button" data-dir="-1" tabindex="-1" aria-label="Decrease">&#8722;</button>
+            <input class="aero-field" id="timeline-from" type="text" min="0" max="23" step="1" value="0" inputmode="numeric">
+            <button class="aero-btn glass stepper-btn" type="button" data-dir="1" tabindex="-1" aria-label="Increase">+</button>
+          </div>
+          <span>To</span>
+          <div class="stepper">
+            <button class="aero-btn glass stepper-btn" type="button" data-dir="-1" tabindex="-1" aria-label="Decrease">&#8722;</button>
+            <input class="aero-field" id="timeline-to" type="text" min="1" max="24" step="1" value="24" inputmode="numeric">
+            <button class="aero-btn glass stepper-btn" type="button" data-dir="1" tabindex="-1" aria-label="Increase">+</button>
+          </div>
+        </div>
+        <div id="timeline-scroll">
+          <div id="timeline">
+            <div id="hour-axis"></div>
+            <div id="focus-layer"></div>
+            <div id="slot-layer"></div>
+            <div id="now-line" class="aero-now-line"><span class="now-badge aero-badge" id="now-badge"></span></div>
+          </div>
+        </div>
+        <div class="tl-legend aero-rule-t">
+          <span><i class="legend-planned aero-chip"></i>Planned</span>
+          <span><i class="aero-vfill"></i>Focused</span>
+        </div>
+        <div id="divider" title="Drag to resize"></div>
+      </section>
+
+      <section class="area-plan aero-pane aero-sheen pane" id="cards-panel">
+        <div class="pane-h aero-pane-head">
+          <h2 class="aero-tick">Plan</h2><span class="sub" id="plan-sum"></span>
+          <span class="right"><button id="add-card-btn" class="aero-btn glass mini" type="button">+ Card</button></span>
+        </div>
+        <div id="card-deck"></div>
+      </section>
+
+      <section class="area-notes aero-pane aero-sheen pane">
+        <div class="pane-h aero-pane-head"><h2 class="aero-tick">Notes</h2><span class="sub" id="notes-date"></span></div>
+        <div class="note-tabs" id="note-tabs">
+          <button class="aero-btn glass selected" type="button" data-pad="today">Today</button>
+          <button class="aero-btn glass" type="button" data-pad="inbox">Inbox</button>
+          <button class="aero-btn glass" type="button" data-pad="ideas">Ideas</button>
+        </div>
+        <textarea class="notes-area aero-field aero-paper" id="notes" placeholder="Jot down distractions, next steps, ideas…"></textarea>
+        <div class="notes-foot"><span id="notes-count"></span><span id="notes-saved">Saved</span></div>
+      </section>
+    </main>
+  </div>
+  <script src="theme-data.js"></script>
+  <script src="dashboard.js"></script>
+</body>
+</html>

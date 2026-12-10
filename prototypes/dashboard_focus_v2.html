@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Focus Hub — Dashboard (prototype V2 Richer Aero)</title>
+<link rel="stylesheet" href="../extension/aero.css">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    --bg: #242628; --surface: #2c2f31; --surface-alt: #323639; --surface-hover: #3d4245;
+    --surface-card: #363a3c; --accent: #5fc98a; --accent-hover: #4bb97a;
+    --text: #e9ebe9; --text-secondary: #b7bcbc; --text-muted: #8d938f; --text-label: #c2c6c3;
+    --border: #484d4a; --border-light: #3b403d; --border-subtle: #34393a;
+    --danger: #ff4757; --radius-card: 8px;
+    font-family: 'Segoe UI', -apple-system, sans-serif;
+    color: var(--text); font-size: 14px;
+    height: 100vh; overflow: hidden;
+  }
+  button { font-family: inherit; color: inherit; cursor: pointer; }
+
+  #page { height: 100vh; display: flex; flex-direction: column; padding: 14px; gap: 12px; }
+  #topbar { display: flex; align-items: center; gap: 14px; padding: 8px 14px; }
+  #topbar h1 { font-size: 16px; font-weight: 700; letter-spacing: 0.2px; display: flex; align-items: center; gap: 8px; }
+  #topbar h1::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  #topbar .date { color: var(--text-secondary); font-size: 13px; }
+  #topbar .spacer { flex: 1; }
+  #topbar .aero-btn { height: 26px; padding: 0 12px; font-size: 12px; }
+
+  /* ---- Layout variants (grid areas only) ---- */
+  #grid { flex: 1; min-height: 0; display: grid; gap: 12px; }
+  #grid > * { min-height: 0; min-width: 0; }
+  .area-tl { grid-area: tl; } .area-focus { grid-area: focus; }
+  .area-notes { grid-area: notes; } .area-plan { grid-area: plan; }
+
+  .lay-a #grid { grid-template-columns: 250px 0.72fr 1.3fr; grid-template-rows: auto 1fr;
+    grid-template-areas: "tl focus focus" "tl plan notes"; }
+  .lay-b #grid { grid-template-columns: 250px 1.35fr 1fr; grid-template-rows: auto 1fr;
+    grid-template-areas: "tl focus plan" "tl focus notes"; }
+  .lay-c #grid { grid-template-columns: 250px 0.72fr 1.3fr; grid-template-rows: auto 1fr;
+    grid-template-areas: "focus focus focus" "tl plan notes"; }
+
+  /* ---- Pane chrome: header strip with gloss band, soft inner highlight (V2 recipe) ---- */
+  .pane { position: relative; display: flex; flex-direction: column; padding: 0 14px 12px; }
+  .pane::before { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    background: radial-gradient(85% 50% at 0% 0%, color-mix(in srgb, var(--glass-sheen) 28%, transparent), transparent 70%); }
+  .pane > * { position: relative; }
+  .pane-h { display: flex; align-items: center; gap: 8px; margin: 0 -14px 10px; padding: 9px 14px 8px; border-radius: 7px 7px 0 0;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--glass-sheen) 30%, transparent), color-mix(in srgb, var(--glass-sheen) 10%, transparent) 50%, transparent 52%); }
+  .pane-h::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: rgba(0,0,0,0.22);
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--glass-sheen) 35%, transparent); }
+  .pane-h h2 { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: var(--text-label); display: flex; align-items: center; gap: 8px; }
+  .pane-h h2::before { content: ''; width: 3px; height: 12px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+  .pane-h .sub { font-size: 12px; color: var(--text-muted); }
+  .pane-h .right { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+
+  /* ---- Focus block ---- */
+  .area-focus { display: grid; gap: 12px; }
+  .lay-a .area-focus, .lay-c .area-focus { grid-template-columns: 1fr 300px; grid-template-areas: "track side"; }
+  .lay-b .area-focus { grid-template-columns: 1fr; grid-template-rows: auto 1fr; grid-template-areas: "track" "side"; }
+  .focus-track { grid-area: track; }
+  .focus-side { grid-area: side; display: flex; flex-direction: column; gap: 12px; }
+  .focus-side > .pane:first-child { flex: 1; min-height: 0; }
+
+  /* Track card as a scene: accent sky, horizon glow, darker ground under the controls (V2 recipe) */
+  .aero-track.big { width: auto; padding: 14px 18px 14px; display: flex; flex-direction: column; overflow: hidden; }
+  .aero-track.big::before { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    background:
+      linear-gradient(180deg, color-mix(in srgb, var(--accent) 15%, transparent), transparent 45%),
+      radial-gradient(40% 55% at 92% 50%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 72%),
+      linear-gradient(0deg, color-mix(in srgb, var(--bg) 45%, transparent), transparent 28%); }
+  .aero-track.big > * { position: relative; }
+  .aero-track.big .track-head { margin-bottom: 4px; align-items: flex-start; }
+  .aero-track.big .track-time { font-size: 50px; font-weight: 600; letter-spacing: -1.5px; line-height: 1.02; padding-bottom: 2px;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--text) 65%, #ffffff) 0%, var(--text) 50%, color-mix(in srgb, var(--text) 78%, var(--accent)) 53%, color-mix(in srgb, var(--text) 62%, var(--accent)) 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 2px 3px rgba(0,0,0,0.3)); }
+  .aero-track.big.st-running .track-time { filter: drop-shadow(0 0 14px color-mix(in srgb, var(--accent) 40%, transparent)) drop-shadow(0 2px 3px rgba(0,0,0,0.3)); }
+  .aero-track.big canvas { height: 196px; margin: 0 -18px; width: calc(100% + 36px); }
+  .lay-b .aero-track.big canvas { height: 250px; }
+  .head-left { display: flex; flex-direction: column; gap: 2px; }
+  .head-kicker { font-size: 11px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--text-muted); display: flex; align-items: center; gap: 6px; }
+  .head-kicker::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); }
+  .st-running .head-kicker::before { background: var(--accent); box-shadow: 0 0 6px var(--accent); animation: pulse 1.6s ease-in-out infinite; }
+  .st-paused .head-kicker::before { background: var(--accent); opacity: 0.6; }
+  .head-right { display: flex; align-items: center; gap: 12px; }
+  .aero-seg.mini { padding: 2px; gap: 2px; border-radius: 8px; align-self: flex-start; }
+  .aero-seg.mini button { padding: 3px 10px; font-size: 11px; }
+
+  /* Goal pill: glass readout with a progress ring */
+  .goal-pill { display: flex; align-items: center; gap: 10px; padding: 5px 14px 5px 5px; border-radius: 26px; }
+  .ring-wrap { position: relative; width: 42px; height: 42px; flex: none; }
+  .ring-wrap svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .ring-bg { fill: none; stroke: color-mix(in srgb, var(--text) 13%, transparent); stroke-width: 4; }
+  .ring-fg { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; transition: stroke-dasharray 0.4s;
+    filter: drop-shadow(0 0 2px var(--accent)); }
+  .ring-pct { position: absolute; inset: 0; display: grid; place-items: center; font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); }
+  .pill-txt { display: flex; flex-direction: column; line-height: 1.2; }
+  .pill-big { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
+  .pill-big i { font-style: normal; font-weight: 400; color: var(--text-secondary); font-size: 13px; }
+  .pill-sub { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.6px; }
+  .goal-pill.done .ring-wrap { filter: drop-shadow(0 0 6px var(--accent)); }
+  .goal-pill.done .pill-sub { color: var(--accent); }
+
+  .aero-track.big .track-ctl { margin-top: 8px; align-items: center; }
+  .aero-track.big .track-play { height: 36px; font-size: 13px; flex: 0 0 180px; border-radius: 18px; }
+  .aero-track.big .track-play::after { border-radius: 16px 16px 45% 45% / 16px 16px 70% 70%; }
+  .aero-track.big .track-stop { width: 36px; height: 36px; border-radius: 18px; }
+  .goal-left { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .goal-left b { font-size: 22px; font-weight: 700; color: var(--text); letter-spacing: -0.3px; }
+  .goal-left svg { width: 12px; height: 15px; color: var(--accent); }
+  .goal-left.done { color: var(--accent); font-weight: 700; font-size: 17px; }
+  .goal-left.done svg { filter: drop-shadow(0 0 4px var(--accent)); }
+  .goal-meter { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; margin-left: 10px; }
+  .gm-text { display: flex; align-items: baseline; gap: 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .gm-big { font-size: 14px; font-weight: 700; color: var(--text); }
+  .gm-big i { font-style: normal; font-weight: 400; color: var(--text-secondary); font-size: 12px; }
+  .gm-sub { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-muted); }
+  .gm-left { margin-left: auto; font-size: 12px; color: var(--text-secondary); display: flex; align-items: center; gap: 5px; }
+  .gm-left svg { width: 10px; height: 12px; color: var(--accent); }
+  .gm-bar { position: relative; height: 8px; border-radius: 5px; overflow: visible; }
+  .gm-fill { height: 100%; border-radius: 4px; transition: width 0.4s; }
+  .gm-flag { position: absolute; right: -1px; top: -4px; bottom: -4px; width: 2px; border-radius: 1px; background: var(--accent); opacity: 0.6; }
+  .gm-pct { min-width: 54px; text-align: right; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); letter-spacing: -0.3px; }
+  .goal-meter.done .gm-sub, .goal-meter.done + .gm-pct { color: var(--accent); }
+  .goal-meter.done .gm-fill { box-shadow: inset 0 1px 0 rgba(255,255,255,0.4), 0 0 8px var(--accent); }
+  .goal-meter.done .gm-flag { opacity: 1; box-shadow: 0 0 6px var(--accent); }
+  .ctl-note { margin-left: auto; font-size: 12px; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+  .ctl-note svg { width: 11px; height: 13px; color: var(--accent); }
+  .aero-track.st-idle canvas { opacity: 0.55; }
+
+  /* Week: glossy glass columns in grooved tubes, single labelled goal line (V2 recipe) */
+  .week-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .wk-plot { flex: 1; min-height: 70px; position: relative; display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; margin-top: 14px; }
+  .wk-col { position: relative; display: flex; justify-content: center; }
+  .wk-tube { position: relative; width: 100%; max-width: 22px; height: 100%; border-radius: 7px 7px 4px 4px;
+    background: color-mix(in srgb, var(--text) 6%, transparent); box-shadow: inset 0 1px 3px rgba(0,0,0,0.35), 0 1px 0 color-mix(in srgb, var(--glass-sheen) 30%, transparent); }
+  .lay-b .wk-tube { max-width: 34px; }
+  .wk-bar { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 7px 7px 4px 4px; transition: height 0.4s; opacity: 0.8; }
+  .wk-bar::after { content: ''; position: absolute; top: 2px; bottom: 2px; left: 16%; width: 30%; border-radius: 4px;
+    background: linear-gradient(90deg, rgba(255,255,255,0.42), rgba(255,255,255,0.06)); }
+  .wk-col.today .wk-bar { opacity: 1; box-shadow: inset 0 1px 0 rgba(255,255,255,0.4), 0 0 14px color-mix(in srgb, var(--accent) 65%, transparent); }
+  .wk-col.future .wk-tube { opacity: 0.5; }
+  .wk-val { position: absolute; left: 50%; transform: translateX(-50%); font-size: 10px; color: var(--text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; z-index: 2; }
+  .wk-col.today .wk-val { color: var(--text); font-weight: 700; }
+  .lay-a .wk-col:not(.today) .wk-val, .lay-c .wk-col:not(.today) .wk-val { display: none; }
+  .wk-goal { position: absolute; left: -4px; right: -4px; z-index: 1; border-top: 1px dashed color-mix(in srgb, var(--text) 45%, transparent); pointer-events: none; }
+  .wk-goal span { position: absolute; right: 0; bottom: 2px; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-secondary);
+    padding: 0 4px; border-radius: 4px; background: color-mix(in srgb, var(--bg) 70%, transparent); }
+  .wk-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; margin-top: 5px; text-align: center; }
+  .wk-day { font-size: 11px; color: var(--text-muted); }
+  .wk-day.today { color: var(--accent); font-weight: 700; }
+  .wk-total { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .wk-total b { color: var(--text); }
+  .wk-meter { height: 8px; border-radius: 4px; margin-top: 10px; overflow: hidden; flex: none; }
+  .wk-meter > div { height: 100%; border-radius: 3px; transition: width 0.4s; }
+
+  /* Goals */
+  .goals-body { display: flex; flex-direction: column; }
+  .goal-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+  .goal-row label { flex: 1; font-size: 13px; color: var(--text-secondary); }
+  .lay-b .goals-body { flex-direction: row; gap: 28px; }
+  .lay-b .goals-body .goal-row { flex: 1; }
+  .stepper { display: flex; align-items: center; gap: 4px; }
+  .stepper .aero-btn { width: 26px; height: 26px; padding: 0; font-size: 15px; line-height: 1; }
+  .stepper input { width: 64px; height: 26px; text-align: center; font-size: 13px; font-weight: 600; font-family: inherit; font-variant-numeric: tabular-nums; }
+
+  /* ---- Timeline (mirror of planner.css, aero-skinned) ---- */
+  .area-tl { padding: 0; }
+  .area-tl .pane-h { margin: 0; }
+  .tl-range { display: flex; align-items: center; gap: 6px; padding: 8px 12px 9px; font-size: 11px; color: var(--text-muted); position: relative; }
+  .tl-range::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: rgba(0,0,0,0.22);
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--glass-sheen) 35%, transparent); }
+  .tl-range .stepper .aero-btn { width: 20px; height: 22px; font-size: 13px; }
+  .tl-range .stepper input { width: 34px; height: 22px; font-size: 12px; }
+  .tl-scroll { flex: 1; overflow: hidden; position: relative; padding: 10px 0 8px; }
+  .tl { position: relative; height: 100%; }
+  .hour-line { position: absolute; left: 40px; right: 0; height: 1px; background: color-mix(in srgb, var(--text) 9%, transparent); }
+  .hour-label { position: absolute; left: 8px; font-size: 10px; color: var(--text-muted); transform: translateY(-50%); font-variant-numeric: tabular-nums; }
+  /* slots = tinted glass chips; accent edge via inset shadow, not a border */
+  .slot { position: absolute; left: 44px; right: 24px; border-radius: 7px; padding: 3px 8px 3px 10px; overflow: hidden; display: flex; gap: 6px; align-items: baseline;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 30%, transparent), color-mix(in srgb, var(--accent) 13%, transparent));
+    box-shadow: inset 3px 0 0 var(--accent), inset 0 1px 0 color-mix(in srgb, var(--glass-sheen) 55%, transparent), 0 1px 3px rgba(0,0,0,0.2); color: var(--text); }
+  .slot b { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .slot .slot-t { font-size: 10px; color: var(--text-secondary); white-space: nowrap; margin-left: auto; font-variant-numeric: tabular-nums; }
+  .slot.short { padding-top: 0; padding-bottom: 0; align-items: center; }
+  .slot.tiny b { font-size: 10px; line-height: 1; }
+  .slot.tall { flex-direction: column; gap: 1px; padding-top: 5px; }
+  .slot.tall .slot-t { margin-left: 0; }
+  .slot.alt { --accent: #7aa8ff; } .slot.warm { --accent: #ffb74d; }
+  .focus-seg { position: absolute; right: 8px; width: 10px; border-radius: 5px;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.45), 0 0 8px color-mix(in srgb, var(--accent) 60%, transparent); }
+  .focus-seg.live { animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { filter: brightness(1.35); } }
+  .now-line { position: absolute; left: 0; right: 0; height: 2px; background: var(--danger); z-index: 3; box-shadow: 0 0 6px var(--danger); }
+  .now-badge { position: absolute; left: 3px; top: 50%; transform: translateY(-50%); padding: 1px 5px; border-radius: 8px; font-size: 10px; font-weight: 700;
+    color: #ffffff; font-variant-numeric: tabular-nums;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--danger) 70%, #ffffff), var(--danger) 50%, color-mix(in srgb, var(--danger) 80%, #000000)); }
+  .tl-legend { display: flex; gap: 12px; padding: 8px 12px; font-size: 11px; color: var(--text-muted); position: relative; }
+  .tl-legend::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: rgba(0,0,0,0.22);
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--glass-sheen) 35%, transparent); }
+  .tl-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 4px; }
+
+  /* ---- Notes: lined paper groove (V2 recipe) ---- */
+  .notes-area { flex: 1; resize: none; padding: 10px 12px 10px 46px; font-size: 14px; line-height: 24px; font-family: inherit; min-height: 80px;
+    background-image:
+      linear-gradient(90deg, transparent 34px, color-mix(in srgb, var(--accent) 45%, transparent) 34px 35px, transparent 35px),
+      repeating-linear-gradient(180deg, transparent 0 23px, color-mix(in srgb, var(--text) 10%, transparent) 23px 24px);
+    background-position: 0 0, 0 10px; background-attachment: local; }
+  .notes-foot { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-muted); margin-top: 6px; }
+  .note-chips { display: flex; gap: 6px; margin-bottom: 10px; }
+  .note-chips .aero-btn { height: 24px; padding: 0 12px; font-size: 12px; border-radius: 12px; }
+
+  /* ---- Plan cards (static mirror of planner cards) ---- */
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; overflow-y: auto; align-content: start; padding: 2px 2px 4px; margin: -2px -2px 0; }
+  .card { position: relative; padding: 10px 12px 7px; flex: none; }
+  .lay-a .cards, .lay-c .cards { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 9px; }
+  .lay-a .card.ghost, .lay-c .card.ghost { flex: 1 1 0; min-height: 34px; }
+  .card::before { content: ''; position: absolute; left: 12px; right: 12px; top: 0; height: 2px; border-radius: 0 0 2px 2px; background: var(--c); box-shadow: 0 0 8px var(--c); }
+  .card-h { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; margin-bottom: 5px; }
+  .card-n { margin-left: auto; font-size: 11px; font-weight: 600; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .card-meter { height: 4px; border-radius: 2px; margin: 0 0 5px; overflow: hidden; background: color-mix(in srgb, var(--text) 10%, transparent); box-shadow: inset 0 1px 1px rgba(0,0,0,0.25); }
+  .card-meter > i { display: block; height: 100%; border-radius: 2px; background: var(--c); box-shadow: 0 0 6px var(--c); transition: width 0.3s; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c); box-shadow: 0 0 6px var(--c); }
+  .task { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 2px 0; color: var(--text-secondary); cursor: pointer; }
+  .task.done span { text-decoration: line-through; color: var(--text-muted); }
+  .card.ghost { border: 1px dashed color-mix(in srgb, var(--text) 24%, transparent); border-radius: 8px; background: transparent;
+    display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 64px; color: var(--text-muted); font-size: 13px; }
+  .card.ghost::before { content: none; }
+  .card.ghost:hover { color: var(--text-secondary); border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+  body.aero input[type="checkbox"] { flex: none; }
+
+  /* ---- Prototype controls (not part of the design) ---- */
+  #proto { position: fixed; right: 14px; bottom: 14px; z-index: 50; display: flex; flex-direction: column; gap: 6px;
+    padding: 8px 10px; border-radius: 8px; border: 1px dashed #c9a227; background: rgba(20,18,10,0.92); font-size: 11px; color: #e6d9a8; }
+  #proto .row { display: flex; align-items: center; gap: 6px; }
+  #proto .row > span { width: 54px; }
+  #proto button { background: #2b2717; border: 1px solid #5b5023; color: #e6d9a8; border-radius: 4px; padding: 2px 8px; font-size: 11px; }
+  #proto button.on { background: #c9a227; color: #1a1606; border-color: #c9a227; font-weight: 700; }
+</style>
+</head>
+<body class="aero lay-a">
+<div id="page">
+  <header id="topbar" class="aero-strip">
+    <h1>Focus Hub</h1>
+    <span class="date" id="dateLabel"></span>
+    <span class="spacer"></span>
+    <button class="aero-btn glass">Reading list</button>
+    <button class="aero-btn glass">Blocklist</button>
+  </header>
+
+  <main id="grid">
+    <!-- Timeline -->
+    <section class="area-tl aero-pane pane">
+      <div class="pane-h"><h2>Today</h2></div>
+      <div class="tl-range" id="tlRange">
+        <span>From</span>
+        <div class="stepper"><button class="aero-btn glass" data-r="from" data-d="-1">−</button><input class="aero-field" id="rFrom" readonly><button class="aero-btn glass" data-r="from" data-d="1">+</button></div>
+        <span>To</span>
+        <div class="stepper"><button class="aero-btn glass" data-r="to" data-d="-1">−</button><input class="aero-field" id="rTo" readonly><button class="aero-btn glass" data-r="to" data-d="1">+</button></div>
+      </div>
+      <div class="tl-scroll" id="tlScroll"><div class="tl" id="tl"></div></div>
+      <div class="tl-legend"><span><i style="background:color-mix(in srgb,var(--accent) 40%,transparent)"></i>Planned</span><span><i class="aero-vfill"></i>Focused</span></div>
+    </section>
+
+    <!-- Focus -->
+    <section class="area-focus">
+      <div class="focus-track aero-track big st-idle" id="trackCard">
+        <div class="track-head">
+          <div class="head-left">
+            <span class="head-kicker" id="kicker">Focus session</span>
+            <span class="track-time" id="swTime">0:00:00</span>
+          </div>
+          <div class="head-right">
+            <div class="aero-seg mini aero-strip" id="scopeSeg">
+              <button data-scope="day" class="active">Today</button>
+              <button data-scope="week">Week</button>
+            </div>
+          </div>
+        </div>
+        <canvas id="trackCanvas"></canvas>
+        <div class="track-ctl">
+          <button class="aero-btn track-play" id="playBtn"></button>
+          <button class="aero-btn glass track-stop" id="stopBtn" title="Stop and log session">
+            <svg viewBox="0 0 10 10"><rect width="10" height="10" rx="1.5" fill="currentColor"/></svg>
+          </button>
+          <span class="goal-left" id="goalLeft"></span>
+        </div>
+      </div>
+
+      <div class="focus-side">
+        <div class="aero-pane-lite pane">
+          <div class="pane-h"><h2>This week</h2><span class="right wk-total" id="wkTotal"></span></div>
+          <div class="week-body">
+            <div class="wk-plot" id="weekBars"></div>
+            <div class="wk-days" id="weekDays"></div>
+            <div class="wk-meter aero-field"><div class="aero-vfill" id="wkMeter"></div></div>
+          </div>
+        </div>
+        <div class="aero-pane-lite pane">
+          <div class="pane-h"><h2>Goals</h2></div>
+          <div class="goals-body">
+            <div class="goal-row"><label>Daily</label>
+              <div class="stepper"><button class="aero-btn glass" data-g="dailyMin" data-d="-30">−</button>
+                <input class="aero-field" id="gDaily" readonly><button class="aero-btn glass" data-g="dailyMin" data-d="30">+</button></div></div>
+            <div class="goal-row"><label>Weekly</label>
+              <div class="stepper"><button class="aero-btn glass" data-g="weeklyMin" data-d="-60">−</button>
+                <input class="aero-field" id="gWeekly" readonly><button class="aero-btn glass" data-g="weeklyMin" data-d="60">+</button></div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Notes -->
+    <section class="area-notes aero-pane pane">
+      <div class="pane-h"><h2>Notes</h2><span class="sub" id="notesDate"></span></div>
+      <div class="note-chips">
+        <button class="aero-btn glass selected">Today</button>
+        <button class="aero-btn glass">Inbox</button>
+        <button class="aero-btn glass">Ideas</button>
+      </div>
+      <textarea class="notes-area aero-field" id="notes" placeholder="Jot down distractions, next steps, ideas…"></textarea>
+      <div class="notes-foot"><span id="notesCount"></span><span id="notesSaved">Saved</span></div>
+    </section>
+
+    <!-- Plan cards -->
+    <section class="area-plan aero-pane pane">
+      <div class="pane-h"><h2>Plan</h2><span class="sub" id="planSum"></span><span class="right"><button class="aero-btn glass" style="height:24px;padding:0 10px;font-size:12px">+ Card</button></span></div>
+      <div class="cards" id="cards">
+        <div class="card aero-pane-lite" style="--c:#5fc98a">
+          <div class="card-h"><span class="dot"></span>Deep work<span class="card-n"></span></div>
+          <div class="card-meter"><i></i></div>
+          <label class="task"><input type="checkbox" checked><span>Draft retention model spec</span></label>
+          <label class="task"><input type="checkbox"><span>Feature importance review</span></label>
+          <label class="task"><input type="checkbox"><span>Write CUPED section</span></label>
+        </div>
+        <div class="card aero-pane-lite" style="--c:#7aa8ff">
+          <div class="card-h"><span class="dot"></span>Admin<span class="card-n"></span></div>
+          <div class="card-meter"><i></i></div>
+          <label class="task"><input type="checkbox"><span>Reply to infra thread</span></label>
+          <label class="task"><input type="checkbox" checked><span>Book 1:1</span></label>
+        </div>
+        <div class="card aero-pane-lite" style="--c:#ffb74d">
+          <div class="card-h"><span class="dot"></span>Learning<span class="card-n"></span></div>
+          <div class="card-meter"><i></i></div>
+          <label class="task"><input type="checkbox"><span>Read BERTopic paper</span></label>
+        </div>
+        <button class="card ghost">+ New card</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="proto">
+  <div class="row"><span>Layout</span><button data-lay="a">A hero</button><button data-lay="b">B columns</button><button data-lay="c">C focus-first</button></div>
+  <div class="row"><span>Scenery</span><button data-scenery="ridges">Ridges</button><button data-scenery="soft">Soft</button><button data-scenery="road">Road</button><button data-scenery="depth">Depth</button><button data-scenery="minimal">Minimal</button></div>
+  <div class="row"><span>Hill</span><button data-hill="classic">Classic</button><button data-hill="rough" class="on">Rough</button><button data-hill="rocky">Rocky</button></div>
+  <div class="row"><span>Theme</span><button data-theme="" class="on">Default</button><button data-theme="slate-amber">Amber</button><button data-theme="dark-blue">Blue</button><button data-theme="light-blue">Light</button></div>
+  <div class="row"><span>Speed</span><button data-speed="1" class="on">1×</button><button data-speed="60">60×</button><button data-speed="600">600×</button><button id="resetDemo">Reset demo</button></div>
+</div>
+
+<script src="../extension/theme-data.js"></script>
+<script>
+// ---------- Data shape ----------
+// log:   [{ start, end }]                      closed focus segments (epoch ms)
+// sw:    { phase:'idle' } | { phase:'running', since, sessionMs } | { phase:'paused', sessionMs }
+// goals: { dailyMin, weeklyMin }
+const DAY = 864e5;
+const K = { log: 'proto.focus.log', sw: 'proto.focus.sw', goals: 'proto.focus.goals', notes: 'proto.notes', ui: 'proto.ui' };
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+
+let log = load(K.log, null);
+let sw = load(K.sw, { phase: 'idle' });
+let goals = load(K.goals, { dailyMin: 120, weeklyMin: 600 });
+let ui = { lay: 'c', hill: 'rough', scenery: 'soft', theme: '', scope: 'day', range: [7, 21], ...load(K.ui, {}) };
+let speed = 1; // sim speed is never persisted
+
+const startOfDay = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const startOfWeek = t => { const d = new Date(startOfDay(t)); const wd = (d.getDay() + 6) % 7; return d.getTime() - wd * DAY; };
+
+function seedDemo() {
+  const now = Date.now(), sow = startOfWeek(now), sod = startOfDay(now);
+  const rng = mulberry32(42); log = [];
+  for (let d = sow; d < sod; d += DAY) {
+    const mins = 50 + Math.floor(rng() * 130);
+    const a = d + 9.5 * 3600e3; log.push({ start: a, end: a + mins * 6e4 });
+  }
+  const s1 = Math.max(sod + 7.2 * 3600e3, now - 4.5 * 3600e3);
+  log.push({ start: s1, end: s1 + 55 * 6e4 });
+  const s2 = Math.max(s1 + 70 * 6e4, now - 2.2 * 3600e3);
+  if (s2 + 30 * 6e4 < now) log.push({ start: s2, end: s2 + 30 * 6e4 });
+  sw = { phase: 'idle' };
+  save(K.log, log); save(K.sw, sw);
+}
+if (!log) seedDemo();
+
+// ---------- Stopwatch state machine ----------
+const sessionMs = () => sw.phase === 'running' ? sw.sessionMs + (Date.now() - sw.since) * speed : (sw.sessionMs || 0);
+const liveMs = () => sw.phase === 'running' ? (Date.now() - sw.since) * speed : 0;
+function bank() { // close the running segment into the log
+  const ms = (Date.now() - sw.since) * speed;
+  log.push({ start: Date.now() - ms, end: Date.now() });
+  return ms;
+}
+const SW = {
+  start()  { sw = { phase: 'running', since: Date.now(), sessionMs: 0 }; },
+  pause()  { const ms = bank(); sw = { phase: 'paused', sessionMs: sw.sessionMs + ms }; },
+  resume() { sw = { phase: 'running', since: Date.now(), sessionMs: sw.sessionMs }; },
+  stop()   { if (sw.phase === 'running') bank(); sw = { phase: 'idle' }; },
+};
+function dispatch(cmd) { SW[cmd](); save(K.sw, sw); save(K.log, log); render(); }
+
+function focusedIn(from, to) {
+  let ms = 0;
+  for (const s of log) ms += Math.max(0, Math.min(s.end, to) - Math.max(s.start, from));
+  if (sw.phase === 'running') { const a = Date.now() - liveMs(); ms += Math.max(0, Math.min(Date.now(), to) - Math.max(a, from)); }
+  return ms;
+}
+
+// ---------- Hill generator ----------
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+// classic = exact popup.js params; rough/rocky raise amplitude, cut smoothing, add a fine octave
+const HILLS = {
+  classic: { n: 70,  amp: 0.055, decay: 0.88, smooth: 2, slope: 1.1, fine: 0,     dips: 0 },
+  rough:   { n: 120, amp: 0.10,  decay: 0.90, smooth: 1, slope: 1.6, fine: 0.018, dips: 0 },
+  rocky:   { n: 170, amp: 0.14,  decay: 0.92, smooth: 1, slope: 2.4, fine: 0.035, dips: 3 },
+};
+function buildCourse(seed, W, H, kind) {
+  const P = HILLS[kind], rng = mulberry32(seed);
+  const n = P.n, mx = 12, dx = (W - 2 * mx) / n;
+  const baseY = H * 0.72, climb = H * 0.42, maxDy = dx * P.slope;
+  let v = [], y = 0;
+  for (let i = 0; i <= n; i++) { v.push(y); y += (rng() * 2 - 1) * H * P.amp; y *= P.decay; }
+  for (let k = 0; k < P.smooth; k++) v = v.map((a, i) => (v[Math.max(0, i - 1)] + a * 2 + v[Math.min(n, i + 1)]) / 4);
+  for (let d = 0; d < P.dips; d++) { // short descents: "false summits"
+    const c = Math.floor(n * (0.2 + rng() * 0.55)), w = 4 + Math.floor(rng() * 6), depth = H * (0.08 + rng() * 0.07);
+    for (let i = -w; i <= w; i++) if (v[c + i] != null) v[c + i] += depth * Math.cos((i / w) * Math.PI / 2);
+  }
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, fine = (rng() * 2 - 1) * H * P.fine;
+    const yy = baseY - climb * t + v[i] * (1 - Math.abs(2 * t - 1) * 0.25) + fine;
+    pts.push({ x: mx + t * (W - 2 * mx), y: Math.max(H * 0.16, Math.min(H - 12, yy)) });
+  }
+  for (let i = 1; i <= n; i++) { const d = pts[i].y - pts[i - 1].y; if (Math.abs(d) > maxDy) pts[i].y = pts[i - 1].y + Math.sign(d) * maxDy; }
+  const target = pts[0].y - climb, i0 = Math.floor(n * 0.75), delta = target - pts[n].y;
+  if (delta < 0) for (let i = i0; i <= n; i++) pts[i].y += delta * ((i - i0) / (n - i0)) * 0.9;
+  const cum = [0]; let len = 0;
+  for (let i = 1; i <= n; i++) { len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); cum.push(len); }
+  return { pts, cum, len };
+}
+// background ridges from the same seed; drawn 15% wider than the canvas so they can parallax-shift
+function buildRidge(seed, W, H, base, amp, n) {
+  const rng = mulberry32(seed); let v = [], y = 0;
+  for (let i = 0; i <= n; i++) { v.push(y); y += (rng() * 2 - 1) * amp; y *= 0.8; }
+  for (let k = 0; k < 3; k++) v = v.map((a, i) => (v[Math.max(0, i - 1)] + a * 2 + v[Math.min(n, i + 1)]) / 4);
+  return v.map((d, i) => ({ x: (i / n) * W * 1.15, y: base + d - (i / n) * H * 0.08 }));
+}
+function posAt(c, p) {
+  const d = p * c.len; let i = 1; while (i < c.cum.length && c.cum[i] < d) i++;
+  const a = c.pts[i - 1], b = c.pts[i], f = (d - c.cum[i - 1]) / (c.cum[i] - c.cum[i - 1] || 1);
+  return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, ang: Math.atan2(b.y - a.y, b.x - a.x), i };
+}
+
+// ---------- Track drawing (popup.js trackDraw, scaled for a big canvas) ----------
+const canvas = document.getElementById('trackCanvas'), trackCard = document.getElementById('trackCard');
+const SCENERY = {
+  ridges:  { ridges: true,  parallax: true,  ridgeStroke: true,  ridgeFill: 1,   ribbon: true },
+  soft:    { ridges: true,  parallax: false, ridgeStroke: false, ridgeFill: 0.7, ribbon: true },
+  road:    { ridges: false, ribbon: true },
+  minimal: { ridges: false, ribbon: false },
+  depth:   { ridges: true,  parallax: false, ridgeStroke: false, ridgeFill: 0.8, ribbon: false, shadow: true },
+};
+const PADX = 28; // course inset so the rider never clips at the canvas edge
+let course = null, ridges = [], courseKey = '', cw = 0, ch = 0, wheel = 0;
+function hexRgb(hex) {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec((hex || '').trim()); if (!m) return [95, 201, 138];
+  let h = m[1]; if (h.length === 3) h = h.split('').map(c => c + c).join('');
+  return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
+}
+function ensureCourse() {
+  const W = canvas.clientWidth, H = canvas.clientHeight, dpr = devicePixelRatio || 1;
+  // one course per day (or per week): same hill all day, the rider just advances
+  const seed = ui.scope === 'day' ? startOfDay(Date.now()) / 1000 : startOfWeek(Date.now()) / 1000 + 7;
+  const key = [W, H, ui.hill, seed].join('|');
+  if (key === courseKey) return;
+  canvas.width = W * dpr; canvas.height = H * dpr; cw = W; ch = H;
+  canvas.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0);
+  course = buildCourse(seed | 1, W - 2 * PADX, H, ui.hill); courseKey = key;
+  ridges = [buildRidge((seed | 1) + 101, W, H, H * 0.36, H * 0.16, 22), buildRidge((seed | 1) + 202, W, H, H * 0.56, H * 0.14, 30)];
+}
+function drawTrack(p, done) {
+  ensureCourse();
+  const ctx = canvas.getContext('2d'), W = cw, H = ch, pts = course.pts;
+  const css = getComputedStyle(trackCard);
+  const rgb = hexRgb(css.getPropertyValue('--accent'));
+  const ink = hexRgb(css.getPropertyValue('--text'));
+  const acc = a => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a})`;
+  const inkA = a => `rgba(${ink[0]},${ink[1]},${ink[2]},${a})`;
+  const S = Math.min(2.4, Math.max(1, H / 64));
+  ctx.clearRect(0, 0, W, H);
+
+  const last = pts.length - 1, here = posAt(course, p), f = pts[last];
+  const SC = SCENERY[ui.scenery] || SCENERY.ridges;
+  if (SC.ridges) ridges.forEach((r, j) => {
+    const off = SC.parallax ? -p * W * (j ? 0.10 : 0.05) : 0, top = Math.min(...r.map(q => q.y));
+    const g = ctx.createLinearGradient(0, top, 0, H); g.addColorStop(0, acc((j ? 0.11 : 0.07) * SC.ridgeFill)); g.addColorStop(1, acc(0));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(r[0].x + off, H);
+    r.forEach(q => ctx.lineTo(q.x + off, q.y)); ctx.lineTo(r[r.length - 1].x + off, H); ctx.closePath(); ctx.fill();
+    if (!SC.ridgeStroke) return;
+    ctx.strokeStyle = acc(j ? 0.20 : 0.12); ctx.lineWidth = 1; ctx.beginPath();
+    r.forEach((q, i) => i ? ctx.lineTo(q.x + off, q.y) : ctx.moveTo(q.x + off, q.y)); ctx.stroke();
+  });
+
+  ctx.save(); ctx.translate(PADX, 0);
+  const DEPTH = 7 * S, SKEW = 5 * S, RUNG = Math.max(4, Math.round(pts.length / 14));
+  const bottom = pts.map(q => ({ x: q.x + SKEW, y: q.y + DEPTH }));
+  // traveled road gets a fading fill under it
+  if (p > 0) {
+    const g = ctx.createLinearGradient(0, H * 0.2, 0, H); g.addColorStop(0, acc(0.24)); g.addColorStop(1, acc(0.02));
+    ctx.fillStyle = g; ctx.beginPath();
+    for (let k = 0; k < here.i; k++) k ? ctx.lineTo(pts[k].x, pts[k].y) : ctx.moveTo(pts[k].x, pts[k].y);
+    ctx.lineTo(here.x, here.y); ctx.lineTo(here.x, H); ctx.lineTo(pts[0].x, H); ctx.closePath(); ctx.fill();
+  }
+
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  if (SC.ribbon) {
+    ctx.strokeStyle = acc(0.8); ctx.lineWidth = 0.9;
+    for (let i = 0; i < pts.length; i += RUNG) { ctx.beginPath(); ctx.moveTo(pts[i].x, pts[i].y); ctx.lineTo(bottom[i].x, bottom[i].y); ctx.stroke(); }
+    ctx.beginPath(); ctx.moveTo(pts[last].x, pts[last].y); ctx.lineTo(bottom[last].x, bottom[last].y); ctx.stroke();
+    ctx.strokeStyle = acc(0.45); ctx.lineWidth = 1.2; ctx.beginPath(); bottom.forEach((q, i) => i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)); ctx.stroke();
+  }
+  if (SC.shadow) {
+    ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 6 * S; ctx.shadowOffsetY = 3 * S;
+    ctx.strokeStyle = acc(0.6); ctx.lineWidth = 2.2; ctx.beginPath(); pts.forEach((q, i) => i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)); ctx.stroke();
+    ctx.restore();
+  } else {
+    ctx.strokeStyle = acc(0.6); ctx.lineWidth = 1.6; ctx.beginPath(); pts.forEach((q, i) => i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)); ctx.stroke();
+  }
+  // traveled path: brighter, thicker, glowing
+  if (p > 0) {
+    ctx.save(); ctx.shadowColor = acc(0.9); ctx.shadowBlur = 10; ctx.strokeStyle = acc(1); ctx.lineWidth = 2.8;
+    ctx.beginPath(); for (let k = 0; k < here.i; k++) k ? ctx.lineTo(pts[k].x, pts[k].y) : ctx.moveTo(pts[k].x, pts[k].y);
+    ctx.lineTo(here.x, here.y); ctx.stroke(); ctx.restore();
+  }
+
+  ctx.strokeStyle = inkA(0.45); ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.arc(pts[0].x, pts[0].y, 3 * S, 0, Math.PI * 2); ctx.stroke();
+
+  const fh = 11 * S, fw = 7 * S;
+  if (done) { ctx.save(); ctx.shadowColor = acc(1); ctx.shadowBlur = 14; }
+  ctx.strokeStyle = acc(1); ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(f.x, f.y - fh - 2); ctx.stroke();
+  ctx.strokeStyle = inkA(0.8); ctx.lineWidth = 0.8; ctx.strokeRect(f.x, f.y - fh - 2, fw, fh * 0.45);
+  ctx.fillStyle = acc(1);
+  for (let r = 0; r < 2; r++) for (let c = 0; c < 2; c++) if ((r + c) % 2 === 0) ctx.fillRect(f.x + c * fw / 2, f.y - fh - 2 + r * fh * 0.225, fw / 2, fh * 0.225);
+  if (done) ctx.restore();
+
+  // rider with spinning spokes while running; ink follows --text so light themes keep contrast
+  ctx.save(); ctx.translate(here.x, here.y); ctx.rotate(here.ang); ctx.scale(S, S);
+  ctx.strokeStyle = inkA(1); ctx.lineWidth = 1.2 / S * 1.1;
+  for (const wx of [-4.5, 4.5]) {
+    ctx.beginPath(); ctx.arc(wx, -2.4, 2.4, 0, Math.PI * 2); ctx.stroke();
+    ctx.save(); ctx.translate(wx, -2.4); ctx.rotate(wheel); ctx.lineWidth = 0.5;
+    ctx.beginPath(); ctx.moveTo(-2.4, 0); ctx.lineTo(2.4, 0); ctx.moveTo(0, -2.4); ctx.lineTo(0, 2.4); ctx.stroke(); ctx.restore();
+  }
+  ctx.beginPath(); ctx.moveTo(-4.5, -2.4); ctx.lineTo(4.5, -2.4); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, -2.4); ctx.lineTo(-0.8 + (sw.phase === 'running' ? 0.6 : 0), -7); ctx.stroke();
+  ctx.beginPath(); ctx.arc(-0.8 + (sw.phase === 'running' ? 0.9 : 0), -8.8, 1.6, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+
+  const halo = ctx.createRadialGradient(here.x, here.y, 0, here.x, here.y, 9 * S);
+  halo.addColorStop(0, acc(0.45)); halo.addColorStop(1, acc(0));
+  ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(here.x, here.y, 9 * S, 0, Math.PI * 2); ctx.fill();
+  ctx.save(); ctx.shadowColor = acc(1); ctx.shadowBlur = 12; ctx.fillStyle = acc(1);
+  ctx.beginPath(); ctx.arc(here.x, here.y, 2.6 * S, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(here.x, here.y, 1.1 * S, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+// ---------- Rendering ----------
+const $ = id => document.getElementById(id);
+const fmtHMS = ms => { const s = Math.floor(ms / 1000); return Math.floor(s / 3600) + ':' + String(Math.floor(s % 3600 / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
+const fmtHM = ms => { const m = Math.round(ms / 6e4), h = Math.floor(m / 60); return h ? (m % 60 ? `${h}h ${m % 60}m` : `${h}h`) : `${m}m`; };
+const fmtClock = h => String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.round(h % 1 * 60)).padStart(2, '0');
+const ICON = {
+  play: '<svg viewBox="0 0 10 10"><path d="M1.5 0.8v8.4L9 5z" fill="currentColor"/></svg>',
+  pause: '<svg viewBox="0 0 10 10"><rect x="1.2" y="0.8" width="2.8" height="8.4" rx="0.6" fill="currentColor"/><rect x="6" y="0.8" width="2.8" height="8.4" rx="0.6" fill="currentColor"/></svg>',
+  flag: '<svg viewBox="0 0 11 13"><path d="M1 12.5V1" stroke="currentColor" stroke-width="1.3"/><path d="M1.6 1h8.4l-2 3 2 3H1.6z" fill="currentColor"/></svg>',
+};
+const PLAY = { idle: ['play', 'Start focus', 'start'], running: ['pause', 'Pause', 'pause'], paused: ['play', 'Resume', 'resume'] };
+
+function renderTrack() {
+  const now = Date.now();
+  const day = focusedIn(startOfDay(now), now + 1), week = focusedIn(startOfWeek(now), now + 1);
+  const isDay = ui.scope === 'day';
+  const have = isDay ? day : week, goal = (isDay ? goals.dailyMin : goals.weeklyMin) * 6e4;
+  const p = Math.min(1, have / goal), done = have >= goal;
+  trackCard.className = 'focus-track aero-track big st-' + sw.phase;
+  $('swTime').textContent = fmtHMS(sessionMs());
+  $('kicker').textContent = { idle: 'Focus session · not started', running: 'Focus session · in progress', paused: 'Focus session · paused' }[sw.phase];
+  $('goalLeft').classList.toggle('done', done);
+  $('goalLeft').innerHTML = ICON.flag + (done ? `Goal reached${have > goal ? ` · +${fmtHM(have - goal)}` : ''}` : `<b>${fmtHM(goal - have)}</b> to go`);
+  const [ic, label, cmd] = PLAY[sw.phase];
+  $('playBtn').innerHTML = ICON[ic] + label; $('playBtn').dataset.cmd = cmd;
+  $('stopBtn').disabled = sw.phase === 'idle';
+  if (sw.phase === 'running') wheel += 0.25;
+  drawTrack(p, done);
+}
+
+function renderWeek() {
+  const now = Date.now(), sow = startOfWeek(now), sod = startOfDay(now);
+  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const goal = goals.dailyMin * 6e4, cap = goal * 1.4, goalPct = goal / cap * 100;
+  let cols = `<div class="wk-goal" style="bottom:${goalPct}%"><span>Goal ${fmtHM(goal)}</span></div>`, labels = '';
+  days.forEach((d, i) => {
+    const a = sow + i * DAY, ms = a > now ? 0 : focusedIn(a, a + DAY);
+    const h = Math.min(1, ms / cap) * 100;
+    const cls = a === sod ? 'today' : a > now ? 'future' : '';
+    cols += `<div class="wk-col ${cls}" title="${fmtHM(ms)}"><div class="wk-tube">${ms ? `<div class="wk-bar aero-vfill" style="height:${h}%"></div><span class="wk-val" style="bottom:calc(${h}% + 3px)">${fmtHM(ms)}</span>` : ''}</div></div>`;
+    labels += `<span class="wk-day ${cls}">${d}</span>`;
+  });
+  $('weekBars').innerHTML = cols; $('weekDays').innerHTML = labels;
+  const wk = focusedIn(sow, now + 1);
+  $('wkTotal').innerHTML = `<b>${fmtHM(wk)}</b> / ${fmtHM(goals.weeklyMin * 6e4)}`;
+  $('wkMeter').style.width = Math.min(100, wk / (goals.weeklyMin * 6e4) * 100) + '%';
+}
+
+function renderGoals() {
+  $('gDaily').value = fmtHM(goals.dailyMin * 6e4);
+  $('gWeekly').value = fmtHM(goals.weeklyMin * 6e4);
+}
+
+// planner.js semantics: whole hours, from 0–23, to 1–24, from < to; the range is fit to the panel height
+const SLOTS = [[8.5, 9, 'Standup', 'alt'], [9.5, 11.5, 'Deep work: model spec', ''], [12, 13, 'Lunch', 'warm'], [13.5, 15, 'Deep work: CUPED', ''], [15.5, 16, '1:1', 'alt'], [16.5, 18, 'Reading', 'warm']];
+function renderTimeline() {
+  const TL_FROM = ui.range[0], TL_TO = ui.range[1], tl = $('tl'), PX = tl.clientHeight / (TL_TO - TL_FROM);
+  $('rFrom').value = String(TL_FROM).padStart(2, '0'); $('rTo').value = String(TL_TO).padStart(2, '0');
+  const now = Date.now(), sod = startOfDay(now), y = h => (h - TL_FROM) * PX, nh = (now - sod) / 3600e3;
+  let html = '';
+  for (let h = TL_FROM; h <= TL_TO; h++) html += `<div class="hour-line" style="top:${y(h)}px"></div>` + (Math.abs(y(h) - y(nh)) < 12 ? '' : `<div class="hour-label" style="top:${y(h)}px">${String(h).padStart(2, '0')}:00</div>`);
+  for (const [a0, b0, name, cls] of SLOTS) {
+    const a = Math.max(a0, TL_FROM), b = Math.min(b0, TL_TO), hgt = (b - a) * PX - 2;
+    if (b > a) html += `<div class="slot ${cls} ${hgt >= 38 ? 'tall' : hgt < 22 ? 'short' : ''} ${hgt < 15 ? 'tiny' : ''}" style="top:${y(a) + 1}px;height:${hgt}px"><b>${name}</b>${hgt >= 16 ? `<span class="slot-t">${fmtClock(a0)}–${fmtClock(b0)}</span>` : ''}</div>`;
+  }
+  const segs = log.filter(s => s.end > sod).map(s => [s.start, s.end, false]);
+  if (sw.phase === 'running') segs.push([now - liveMs(), now, true]);
+  for (const [s, e, live] of segs) {
+    const a = (Math.max(s, sod) - sod) / 3600e3, b = (e - sod) / 3600e3;
+    if (b < TL_FROM || a > TL_TO) continue;
+    html += `<div class="focus-seg aero-vfill ${live ? 'live' : ''}" style="top:${y(Math.max(a, TL_FROM))}px;height:${Math.max(4, (Math.min(b, TL_TO) - Math.max(a, TL_FROM)) * PX)}px" title="Focused ${fmtHM(e - s)}"></div>`;
+  }
+  if (nh >= TL_FROM && nh <= TL_TO) html += `<div class="now-line" style="top:${y(nh)}px"><span class="now-badge">${fmtClock(Math.floor(nh * 60) / 60)}</span></div>`;
+  tl.innerHTML = html;
+}
+
+function renderCards() {
+  let all = 0, doneN = 0;
+  document.querySelectorAll('#cards .card:not(.ghost)').forEach(c => {
+    const boxes = [...c.querySelectorAll('.task input')], d = boxes.filter(b => b.checked).length;
+    boxes.forEach(b => b.closest('.task').classList.toggle('done', b.checked));
+    c.querySelector('.card-n').textContent = `${d}/${boxes.length}`;
+    c.querySelector('.card-meter > i').style.width = (d / boxes.length * 100) + '%';
+    all += boxes.length; doneN += d;
+  });
+  $('planSum').textContent = `${doneN} of ${all} done`;
+}
+$('cards').addEventListener('change', renderCards);
+
+function render() { renderTrack(); renderWeek(); renderGoals(); renderTimeline(); }
+
+// ---------- Notes ----------
+const notes = $('notes');
+notes.value = load(K.notes, '- Ask Dima about the holdout split\n- Idea: show focused minutes on the block page');
+const noteMeta = () => { $('notesCount').textContent = notes.value.split(/\n/).filter(Boolean).length + ' lines'; };
+let noteT; notes.addEventListener('input', () => { $('notesSaved').textContent = 'Saving…'; noteMeta(); clearTimeout(noteT); noteT = setTimeout(() => { save(K.notes, notes.value); $('notesSaved').textContent = 'Saved'; }, 400); });
+noteMeta(); renderCards();
+const d0 = new Date();
+$('dateLabel').textContent = d0.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+$('notesDate').textContent = d0.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+
+// ---------- Events ----------
+$('playBtn').onclick = e => dispatch(e.currentTarget.dataset.cmd);
+$('stopBtn').onclick = () => dispatch('stop');
+document.querySelectorAll('[data-g]').forEach(b => b.onclick = () => {
+  const k = b.dataset.g, lim = k === 'dailyMin' ? [30, 12 * 60] : [60, 70 * 60];
+  goals[k] = Math.max(lim[0], Math.min(lim[1], goals[k] + +b.dataset.d)); save(K.goals, goals); render();
+});
+$('tlRange').onclick = e => {
+  const b = e.target.closest('[data-r]'); if (!b) return;
+  const [f, t] = ui.range, d = +b.dataset.d;
+  const next = b.dataset.r === 'from' ? [Math.max(0, Math.min(23, f + d)), t] : [f, Math.max(1, Math.min(24, t + d))];
+  if (next[0] >= next[1]) return;
+  ui.range = next; save(K.ui, ui); renderTimeline();
+};
+new ResizeObserver(() => renderTimeline()).observe($('tl'));
+$('scopeSeg').onclick = e => { const s = e.target.dataset.scope; if (!s) return; ui.scope = s; save(K.ui, ui); applyUI(); };
+
+function applyUI() {
+  document.body.classList.remove('lay-a', 'lay-b', 'lay-c'); document.body.classList.add('lay-' + ui.lay);
+  document.body.removeAttribute('style');
+  if (ui.theme) applyThemeById(ui.theme);
+  document.querySelectorAll('#scopeSeg button').forEach(b => b.classList.toggle('active', b.dataset.scope === ui.scope));
+  const on = (attr, val) => document.querySelectorAll(`#proto [data-${attr}]`).forEach(b => b.classList.toggle('on', b.dataset[attr] === String(val)));
+  on('lay', ui.lay); on('hill', ui.hill); on('scenery', ui.scenery); on('theme', ui.theme); on('speed', speed);
+  courseKey = ''; requestAnimationFrame(render);
+}
+document.getElementById('proto').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'resetDemo') { seedDemo(); return applyUI(); }
+  if (b.dataset.lay) ui.lay = b.dataset.lay;
+  if (b.dataset.hill) ui.hill = b.dataset.hill;
+  if (b.dataset.scenery) ui.scenery = b.dataset.scenery;
+  if (b.dataset.theme != null) ui.theme = b.dataset.theme;
+  if (b.dataset.speed) { if (sw.phase === 'running') { sw.sessionMs = sessionMs(); log.push({ start: Date.now() - liveMs(), end: Date.now() }); sw.since = Date.now(); } speed = +b.dataset.speed; }
+  save(K.ui, ui); applyUI();
+};
+new ResizeObserver(() => { courseKey = ''; renderTrack(); }).observe(canvas);
+
+// URL overrides for headless screenshots: ?lay=b&hill=rocky&theme=slate-amber&run=1&scope=week
+const q = new URLSearchParams(location.search);
+['lay', 'hill', 'theme', 'scope'].forEach(k => q.has(k) && (ui[k] = q.get(k)));
+if (q.has('goal')) goals.dailyMin = +q.get('goal');
+if (q.has('scenery')) ui.scenery = q.get('scenery');
+if (q.has('range')) ui.range = q.get('range').split('-').map(Number);
+if (q.has('run') && sw.phase === 'idle') { sw = { phase: 'running', since: Date.now() - 23 * 6e4, sessionMs: 0 }; }
+applyUI();
+setInterval(() => sw.phase === 'running' ? render() : null, 100);
+</script>
+</body>
+</html>

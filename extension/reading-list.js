@@ -9,7 +9,7 @@
   const searchEl = document.getElementById('search');
   const addUrlEl = document.getElementById('add-url');
   const addBtn = document.getElementById('add-btn');
-  const backPlannerBtn = document.getElementById('back-planner');
+  const backDashboardBtn = document.getElementById('back-dashboard');
 
   let articles = [];
   let folder = 'active';
@@ -220,8 +220,8 @@
     reader.readAsText(file);
   });
 
-  if (backPlannerBtn) backPlannerBtn.addEventListener('click', function () {
-    location.href = chrome.runtime.getURL('planner.html');
+  if (backDashboardBtn) backDashboardBtn.addEventListener('click', function () {
+    location.href = chrome.runtime.getURL('dashboard.html');
   });
 
   const addManual = document.getElementById('add-url');

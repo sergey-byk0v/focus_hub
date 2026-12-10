@@ -277,7 +277,7 @@ body {
   margin: 3px 0;
 }
 #suggestions-list blockquote {
-  border-left: 3px solid var(--accent);
+  border-left: 3px solid var(--accent-ink);
   padding: 6px 12px;
   margin: 8px 0;
   font-size: 0.88rem;
@@ -297,7 +297,7 @@ body {
 #suggestions-list code {
   font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
   font-size: 0.82rem;
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 #suggestions-list pre code {
   color: var(--text-secondary);
@@ -310,7 +310,7 @@ body {
   display: block;
 }
 #suggestions-list a {
-  color: var(--accent);
+  color: var(--accent-ink);
   text-decoration: underline;
 }
 #suggestions-list a:hover {
@@ -401,7 +401,7 @@ body {
 }
 
 #article-content a {
-  color: var(--accent);
+  color: var(--accent-ink);
   text-decoration: underline;
 }
 

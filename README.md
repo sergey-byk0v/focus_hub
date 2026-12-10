@@ -1,6 +1,6 @@
 # Focus Hub
 
-Chrome extension (Manifest V3) combining a focus-timer, an AM audio modulator, a site blocker with reason-gate + suggestions, a theme unlock system, and a daily planner. No frameworks, no bundler — vanilla JS.
+Chrome extension (Manifest V3) combining a focus-timer, an AM audio modulator, a site blocker with reason-gate + suggestions, a theme unlock system, and a focus dashboard. No frameworks, no bundler — vanilla JS.
 
 ## Features
 
@@ -9,7 +9,7 @@ Chrome extension (Manifest V3) combining a focus-timer, an AM audio modulator, a
 - 🚫 **Site blocking** — blocklist or whitelist mode; Reason gate or Complete block
 - 🧩 **Themes** — 30 unlockable themes (+1 secret), unlocked daily by "Roll!"
 - ⚙️ **Settings** — toggle which tabs appear, edit block-page suggestions (markdown)
-- 📅 **Daily planner** — task cards + time-line, drag & drop, zoom, overlap detection, live current-time line
+- 📅 **Focus dashboard** — focus stopwatch with daily/weekly goals (uphill track + week chart), plan cards + time-line (drag & drop, zoom, overlap detection, live current-time line), notes pads
 
 ## Tabs
 
@@ -40,10 +40,13 @@ Two block behaviors:
 - Show/hide tabs
 - Block Page suggestions editor (markdown) + restore defaults
 
-## Daily Planner
-Opened from the popup. Two panels:
-- **Tasks deck** — color-coded cards with task lists
-- **Timeline** — draw/move/resize time slots; drag tasks from the deck onto the timeline; From/To range, zoom (Ctrl+scroll), overlap hatch, current-time line, Clear all
+## Focus Dashboard
+Opened from the popup (Dashboard card). Full page:
+- **Focus track** — self-started stopwatch (start/pause/resume/stop); progress toward the daily or weekly goal drawn as a rider climbing the day's hill
+- **This week / Goals** — per-day focused time with goal line; daily and weekly goal steppers
+- **Timeline** — draw/move/resize time slots; drag tasks from the plan onto the timeline; focused segments as capsules; From/To range, zoom (Ctrl+scroll), overlap hatch, current-time line, Clear all
+- **Plan** — color-coded cards with task lists (drag to reorder)
+- **Notes** — Today / Inbox / Ideas pads, autosaved
 
 ## Installation
 1. Go to `chrome://extensions/`

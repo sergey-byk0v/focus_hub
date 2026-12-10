@@ -137,7 +137,7 @@ const els = {
   launchMusicOnStart: document.getElementById('launchMusicOnStart'),
   themeGrid: document.getElementById('themeGrid'),
   unlockBtn: document.getElementById('unlockBtn'),
-  plannerBtn: document.getElementById('plannerBtn'),
+  dashboardBtn: document.getElementById('dashboardBtn'),
   readingListBtn: document.getElementById('readingListBtn'),
   siteBlockingControls: document.getElementById('siteBlockingControls'),
   deepCleanSiteList: document.getElementById('deepCleanSiteList'),
@@ -369,7 +369,7 @@ function formatTime(ms) {
 // ---- Progress track (Gravity Defied-style course) ----
 // Random course per timer start; the rider travels the arc length as
 // time passes. The seed is stored so popup reopens show the same track.
-// Colors are read from --accent at draw time (st-low re-points it to
+// Colors are read from --accent-ink at draw time (st-low re-points it to
 // --danger), so themes recolor the track without JS changes.
 
 let trackSeed = null;
@@ -394,8 +394,8 @@ function trackHexToRgb(hex) {
 }
 
 function trackAccel() {
-  // Computed on the container so .st-low's --accent re-point applies
-  return trackHexToRgb(getComputedStyle(els.timerOrb).getPropertyValue('--accent'));
+  // Computed on the container so .st-low's --accent-ink re-point applies
+  return trackHexToRgb(getComputedStyle(els.timerOrb).getPropertyValue('--accent-ink'));
 }
 
 // Apply a persisted seed (from storage on open; replaces any transient course)
@@ -953,8 +953,8 @@ homeEls.timerPlay.addEventListener('click', (e) => {
   else if (timerState === 'paused') resumeCountdown();
   else startCountdownFromInput();
 });
-els.plannerBtn.addEventListener('click', () => {
-  chrome.tabs.create({ url: chrome.runtime.getURL('planner.html') });
+els.dashboardBtn.addEventListener('click', () => {
+  chrome.tabs.create({ url: chrome.runtime.getURL('dashboard.html') });
 });
 
 els.readingListBtn.addEventListener('click', () => {
@@ -1159,7 +1159,7 @@ function saveCheckin() {
   });
 }
 
-// Stepper buttons (planner pattern: text inputs, bounds live in min/max attrs)
+// Stepper buttons (text inputs, bounds live in min/max attrs, Gotcha 10)
 document.querySelector('.checkin-section').addEventListener('click', e => {
   const btn = e.target.closest('.stepper-btn');
   if (!btn) return;
