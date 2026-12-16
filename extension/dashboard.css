@@ -18,6 +18,10 @@ body.dragging { user-select: none; }
   flex-direction: column;
   padding: 14px;
   gap: 12px;
+  /* Queried in page px, so the width tiers below follow the UI zoom. */
+  container: page / inline-size;
+  overflow: hidden auto;
+  scrollbar-width: thin;
 }
 
 /* ---- Top bar ---- */
@@ -44,6 +48,12 @@ body.dragging { user-select: none; }
 .area-plan { grid-area: plan; }
 .area-notes { grid-area: notes; }
 
+/* Width tiers. The timeline and the timer card keep their room; Week/Goals hide first, then Plan/Notes reflow.
+   1004px: below it the 0.72:1.3 split would need the timeline under 250px to keep Plan at 260px. */
+@container page (max-width: 1004px) {
+  #grid { grid-template-columns: var(--tl-w, 250px) 1fr 1fr; }
+}
+
 /* ---- Pane chrome ---- */
 .pane { position: relative; display: flex; flex-direction: column; padding: 0 14px 12px; }
 .pane > * { position: relative; }
@@ -60,13 +70,15 @@ body.dragging { user-select: none; }
 .stepper input { width: 64px; height: 26px; text-align: center; font-size: 13px; font-weight: 600; font-family: inherit; font-variant-numeric: tabular-nums; }
 
 /* ---- Focus block ---- */
-.area-focus { display: grid; gap: 12px; grid-template-columns: 1fr 300px; }
-.focus-side { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.area-focus { display: flex; gap: 12px; container-type: inline-size; }
+.focus-side { flex: 0 0 300px; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+/* Week/Goals are occasional-use: drop them rather than squeeze the timer card under ~460px. */
+@container (max-width: 769px) { .focus-side { display: none; } }
 .week-pane { flex: 1; min-height: 0; }
 
-.aero-track.focus-track { width: auto; padding: 14px 18px; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
+.aero-track.focus-track { flex: 1 1 0; width: auto; padding: 14px 18px; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
 .focus-track > * { position: relative; }
-.focus-track .track-head { margin-bottom: 4px; align-items: flex-start; }
+.focus-track .track-head { margin-bottom: 4px; align-items: flex-start; flex-wrap: wrap; gap: 6px 12px; }
 .focus-track .track-time { font-size: 50px; font-weight: 600; letter-spacing: -1.5px; line-height: 1.02; padding-bottom: 2px; }
 .focus-track canvas { height: 196px; margin: 0 -18px; width: calc(100% + 36px); }
 .aero-track.st-idle canvas { opacity: 0.55; }
@@ -75,10 +87,11 @@ body.dragging { user-select: none; }
 .aero-seg.mini { padding: 2px; gap: 2px; border-radius: 8px; align-self: flex-start; }
 .aero-seg.mini button { padding: 3px 10px; font-size: 11px; }
 
-.focus-track .track-ctl { margin-top: 8px; align-items: center; }
-.focus-track .track-play { height: 36px; font-size: 13px; flex: 0 0 180px; border-radius: 18px; }
+/* Play shrinks first (180 -> 110px), then the goal readout wraps to its own line. */
+.focus-track .track-ctl { margin-top: 8px; align-items: center; flex-wrap: wrap; row-gap: 8px; }
+.focus-track .track-play { height: 36px; font-size: 13px; flex: 1 1 110px; max-width: 180px; border-radius: 18px; }
 .focus-track .track-play::after { border-radius: 16px 16px 45% 45% / 16px 16px 70% 70%; }
-.focus-track .track-stop { width: 36px; height: 36px; border-radius: 18px; }
+.focus-track .track-stop { flex: none; width: 36px; height: 36px; border-radius: 18px; }
 .goal-left { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .goal-left b { font-size: 22px; font-weight: 700; color: var(--text); letter-spacing: -0.3px; }
 .goal-left svg { width: 12px; height: 15px; color: var(--accent-ink); }
@@ -88,7 +101,7 @@ body.dragging { user-select: none; }
 .week-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .wk-total { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .wk-total b { color: var(--text); }
-.wk-plot { flex: 1; min-height: 70px; position: relative; display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; margin-top: 14px; }
+.wk-plot { flex: 1; min-height: 70px; position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; margin-top: 14px; }
 .wk-col { position: relative; display: flex; justify-content: center; }
 .wk-tube { position: relative; width: 100%; max-width: 22px; height: 100%; border-radius: 7px 7px 4px 4px; }
 .wk-bar { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 7px 7px 4px 4px; transition: height 0.4s; }
@@ -97,21 +110,37 @@ body.dragging { user-select: none; }
 .wk-col:not(.today) .wk-val { display: none; }
 .wk-goal { position: absolute; left: -4px; right: -4px; z-index: 1; border-top: 1px dashed color-mix(in srgb, var(--text) 45%, transparent); pointer-events: none; }
 .wk-goal span { position: absolute; right: 0; bottom: 2px; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-secondary); padding: 0 4px; border-radius: 4px; background: color-mix(in srgb, var(--bg) 70%, transparent); }
-.wk-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; margin-top: 5px; text-align: center; }
+.wk-days { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; margin-top: 5px; text-align: center; }
 .wk-day { font-size: 11px; color: var(--text-muted); }
 .wk-day.today { color: var(--accent-ink); font-weight: 700; }
 .wk-meter { height: 8px; border-radius: 4px; margin-top: 10px; overflow: hidden; flex: none; }
-.wk-meter > div { height: 100%; border-radius: 3px; transition: width 0.4s; }
+.wk-meter > div { height: 100%; border-radius: 3px; }
 
 /* ---- Goals ---- */
 .goals-body { display: flex; flex-direction: column; }
+.goals-body[hidden] { display: none; }
+.goals-pane .pane-h { cursor: pointer; }
+.goals-pane.folded { padding-bottom: 0; }
+.goals-pane.folded .pane-h { margin-bottom: 0; border-radius: 7px; }
+/* The header hairline would sit on the pane's bottom border and poke past its rounded corners. */
+.goals-pane.folded .pane-h::after { display: none; }
+.fold-btn { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; background: none; border: 0; border-radius: 4px; color: var(--text-secondary); cursor: pointer; }
+.fold-btn:hover { color: var(--text); }
+.fold-btn:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.fold-btn svg { width: 14px; height: 14px; transition: transform 0.15s; }
+.goals-pane.folded .fold-btn svg { transform: rotate(-90deg); }
 .goal-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
 .goal-row label { flex: 1; font-size: 13px; color: var(--text-secondary); }
+.goal-row .aero-seg { align-self: center; }
 
 /* ---- Timeline ---- */
-.area-tl { padding: 0; }
+.area-tl { padding: 0; container-type: inline-size; }
 .area-tl .pane-h { margin: 0; }
 .tl-range { display: flex; align-items: center; gap: 6px; padding: 8px 12px 9px; font-size: 11px; color: var(--text-muted); flex: none; }
+/* From/To need 248px on one line; narrower timelines (down to MIN_W 180) stack them. */
+@container (max-width: 247px) {
+  .tl-range { display: grid; grid-template-columns: auto auto; justify-content: start; row-gap: 6px; }
+}
 .tl-range .stepper .aero-btn { width: 20px; height: 22px; font-size: 13px; }
 .tl-range .stepper input { width: 34px; height: 22px; font-size: 12px; }
 #timeline-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 10px 0 8px; }
@@ -195,3 +224,21 @@ body.dragging { user-select: none; }
 .note-tabs .aero-btn { height: 24px; padding: 0 12px; font-size: 12px; border-radius: 12px; }
 .notes-area { flex: 1; min-height: 80px; resize: none; padding: 10px 12px 10px 46px; font-size: 14px; font-family: inherit; }
 .notes-foot { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-muted); margin-top: 6px; flex: none; }
+
+/* Narrow tiers. After the base rules so they win on source order. */
+/* 723px: below it Plan and Notes can no longer sit side by side at 260px each next to a 180px timeline. */
+@container page (max-width: 723px) {
+  #grid {
+    grid-template-columns: var(--tl-w, 250px) minmax(0, 1fr);
+    grid-template-rows: max-content minmax(240px, 1fr) minmax(240px, 1fr);
+    grid-template-areas: "tl focus" "tl plan" "tl notes";
+  }
+}
+@container page (max-width: 559px) {
+  #grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: max-content 420px minmax(300px, 1fr) minmax(300px, 1fr);
+    grid-template-areas: "focus" "tl" "plan" "notes";
+  }
+  #divider { display: none; }
+}

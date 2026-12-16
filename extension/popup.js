@@ -514,19 +514,8 @@ function trackDraw(p) {
   for (let r = 0; r < 2; r++) for (let c = 0; c < 2; c++)
     if ((r + c) % 2 === 0) ctx.fillRect(f.x + c * 3.5, f.y - 11 + r * 2.5, 3.5, 2.5);
 
-  // rider at progress
+  // glowing progress dot under the hiker
   const q = trackPosAt(p);
-  ctx.save();
-  ctx.translate(q.x, q.y); ctx.rotate(q.ang);
-  ctx.strokeStyle = '#e9ebe9'; ctx.lineWidth = 1.2;
-  ctx.beginPath(); ctx.arc(-4.5, -2, 2.4, 0, Math.PI * 2); ctx.stroke();
-  ctx.beginPath(); ctx.arc(4.5, -2, 2.4, 0, Math.PI * 2); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(-4.5, -2); ctx.lineTo(4.5, -2); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(0, -2); ctx.lineTo(-0.8, -7); ctx.stroke();
-  ctx.beginPath(); ctx.arc(-0.8, -8.8, 1.6, 0, Math.PI * 2); ctx.stroke();
-  ctx.restore();
-
-  // glowing progress dot under the bike
   ctx.save();
   ctx.shadowColor = acc(1); ctx.shadowBlur = 6;
   ctx.fillStyle = acc(1);
@@ -534,6 +523,12 @@ function trackDraw(p) {
   ctx.restore();
   ctx.fillStyle = '#fff';
   ctx.beginPath(); ctx.arc(q.x, q.y, 1, 0, Math.PI * 2); ctx.fill();
+
+  // hiker at progress, 1.1 s step cycle
+  ctx.save();
+  ctx.translate(q.x, q.y);
+  drawTrackHiker(ctx, q.ang, Date.now() / 1100 * Math.PI * 2, '#e9ebe9', acc(1), 1.2);
+  ctx.restore();
 }
 
 function renderRing(remainingMs) {

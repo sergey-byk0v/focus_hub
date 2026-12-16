@@ -1,0 +1,425 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Track timer: who climbs the mountain</title>
+<link rel="stylesheet" href="../extension/aero.css">
+<style>
+  body {
+    --bg: #242628;
+    --text-on-accent: #0f2418;
+    --surface: #2c2f31;
+    --surface-card: #363a3c;
+    --accent: #5fc98a;
+    --accent-hover: #4bb97a;
+    --accent-ink: #5fc98a;
+    --accent-soft: rgba(95, 201, 138, 0.18);
+    --text: #e9ebe9;
+    --text-secondary: #b7bcbc;
+    --text-muted: #8d938f;
+    --border: #484d4a;
+    --danger: #ff4757;
+    --radius-card: 8px;
+    margin: 0;
+    padding: 18px 22px 40px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-size: 13px;
+  }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--text-muted); margin: 0 0 14px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; margin-bottom: 18px;
+         position: sticky; top: 0; z-index: 5; padding: 10px 0; background: var(--bg); }
+  .bar label { color: var(--text-secondary); margin-right: 6px; }
+  .bar .grp { display: flex; align-items: center; }
+  .aero-seg button { color: inherit; white-space: nowrap; }
+  .bar input[type=range] { width: 160px; }
+  .bar select { background: var(--surface-card); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(690px, 1fr)); gap: 22px 28px; }
+  .variant h2 { font-size: 14px; margin: 0 0 2px; }
+  .variant h2 .tag { font-weight: 400; color: var(--text-muted); font-size: 12px; margin-left: 6px; }
+  .variant p { margin: 0 0 8px; color: var(--text-secondary); font-size: 12px; max-width: 660px; }
+  .row { display: flex; gap: 16px; align-items: flex-start; }
+  .zoom { width: 424px; height: 128px; border-radius: 8px; background: var(--surface-card); flex: none; }
+  .st-idle-z { opacity: 0.35; }
+  .st-paused-z { opacity: 0.72; }
+</style>
+</head>
+<body>
+<h1>Track timer: who climbs the mountain</h1>
+<p class="sub">Left: real size card (232px, canvas 212x64). Right: same frame at 2x. Same course seed for every variant.</p>
+
+<div class="bar">
+  <div class="grp"><label>Pace</label>
+    <div class="aero-seg" data-k="pace"><button data-v="demo" class="active">Demo loop 16s</button><button data-v="real">Real 25 min</button></div></div>
+  <div class="grp"><label>Frame rate</label>
+    <div class="aero-seg" data-k="fps"><button data-v="60" class="active">60 fps</button><button data-v="10">10 Hz (popup)</button><button data-v="1">1 Hz (dashboard)</button></div></div>
+  <div class="grp"><label>State</label>
+    <div class="aero-seg" data-k="state"><button data-v="running" class="active">Running</button><button data-v="low">Low</button><button data-v="paused">Paused</button><button data-v="idle">Idle</button></div></div>
+  <div class="grp"><label>Terrain</label>
+    <div class="aero-seg" data-k="terrain"><button data-v="normal" class="active">Normal</button><button data-v="steep">Steep</button><button data-v="extreme">Extreme</button></div></div>
+  <div class="grp"><label id="slopeInfo"></label></div>
+  <div class="grp"><label>Scrub</label><input type="range" id="scrub" min="0" max="1000" value="0"></div>
+  <div class="grp"><label>Theme</label><select id="theme"><option value="">Default</option></select></div>
+</div>
+
+<div class="grid" id="grid"></div>
+
+<script src="../extension/theme-data.js"></script>
+<script>
+const VARIANTS = [
+  { id: 'bike',    name: 'Bike', tag: 'current', desc: 'Today\'s rider. Static pose, rotates with the slope. Baseline for comparison.' },
+  { id: 'hiker',   name: 'Hiker', tag: 'walks', desc: 'Backpack and trekking pole. Leans into the climb (capped), knees bend like stairs on steep parts, and above ~55\u00b0 the pole drops and the hand grabs the rock.' },
+  { id: 'goat',    name: 'Mountain goat', tag: 'trots', desc: 'Four-leg diagonal trot, accent horns, body tilts with the slope. The most "alive" option.' },
+  { id: 'gondola', name: 'Cable car', tag: 'swings', desc: 'Rides a cable strung over pylons above the course. Cabin swings gently. The road becomes terrain only.' },
+  { id: 'train',   name: 'Rack railway', tag: 'puffs', desc: 'Swiss-style cog steam engine. The ribbon rungs read as rails. Steam puffs rise from the chimney.' },
+  { id: 'snail',   name: 'Snail', tag: 'stretches', desc: 'Slow and steady. Body stretches and contracts, leaves a glowing slime trail on the distance covered.' },
+  { id: 'balloon', name: 'Hot-air balloon', tag: 'floats', desc: 'Floats above the course and bobs. Shadow on the track marks progress. Burner flickers now and then.' },
+];
+
+// Course: copied from popup.js trackBuildCourse (W=212, H=64)
+function mulberry32(a) { return function() { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const TERRAIN = {
+  normal:  { noise: 0.055, slope: 1.1, smooth: 2, decay: 0.88 },
+  steep:   { noise: 0.12,  slope: 2.0, smooth: 2, decay: 0.92 },
+  extreme: { noise: 0.20,  slope: 3.7, smooth: 1, decay: 0.92 },
+};
+function buildCourse(seed, W, H, tr = TERRAIN.normal) {
+  const rng = mulberry32(seed);
+  const n = 70, mx = 10, dx = (W - 2 * mx) / n;
+  const baseY = H * 0.66, climb = H * 0.30, maxDy = dx * tr.slope;
+  let v = [], y = 0;
+  for (let i = 0; i <= n; i++) { v.push(y); y += (rng() * 2 - 1) * H * tr.noise; y *= tr.decay; }
+  for (let k = 0; k < tr.smooth; k++) v = v.map((a, i) => (v[Math.max(0, i - 1)] + a * 2 + v[Math.min(n, i + 1)]) / 4);
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const yy = baseY - climb * t + v[i] * (1 - Math.abs(2 * t - 1) * 0.25);
+    pts.push({ x: mx + t * (W - 2 * mx), y: Math.max(H * 0.16, Math.min(H - 10, yy)) });
+  }
+  for (let i = 1; i <= n; i++) { const d = pts[i].y - pts[i - 1].y; if (Math.abs(d) > maxDy) pts[i].y = pts[i - 1].y + Math.sign(d) * maxDy; }
+  const target = pts[0].y - climb, i0 = Math.floor(n * 0.75), delta = target - pts[n].y;
+  if (delta < 0) for (let i = i0; i <= n; i++) pts[i].y += delta * ((i - i0) / (n - i0)) * 0.9;
+  const cum = [0]; let len = 0;
+  for (let i = 1; i <= n; i++) { len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); cum.push(len); }
+
+  // Cable for the gondola: straight spans between pylons, kept >= 13px above the road
+  const pyl = [0, 18, 36, 54, 66].map(i => ({ x: pts[i].x, i, y: 0 }));
+  pyl.forEach((p, k) => {
+    const lo = k ? pyl[k - 1].i : 0, hi = k < pyl.length - 1 ? pyl[k + 1].i : n;
+    let m = Infinity; for (let j = lo; j <= hi; j++) m = Math.min(m, pts[j].y);
+    p.y = Math.max(4, m - 16);
+  });
+  for (let pass = 0; pass < 3; pass++) for (let k = 1; k < pyl.length; k++) {
+    const a = pyl[k - 1], b = pyl[k];
+    for (let j = a.i; j <= b.i; j++) {
+      const f = (pts[j].x - a.x) / (b.x - a.x), cy = a.y + (b.y - a.y) * f, over = cy - (pts[j].y - 13);
+      if (over > 0) { a.y = Math.max(3, a.y - over); b.y = Math.max(3, b.y - over); }
+    }
+  }
+  function cableY(x) {
+    let k = 1; while (k < pyl.length - 1 && pyl[k].x < x) k++;
+    const a = pyl[k - 1], b = pyl[k]; return a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x);
+  }
+  function posAt(p) {
+    const d = p * len; let i = 1; while (i < cum.length && cum[i] < d) i++;
+    if (i >= cum.length) i = cum.length - 1;
+    const a = pts[i - 1], b = pts[i], f = (d - cum[i - 1]) / (cum[i] - cum[i - 1] || 1);
+    return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, ang: Math.atan2(b.y - a.y, b.x - a.x), i };
+  }
+  return { pts, cum, len, pyl, cableY, posAt, W, H };
+}
+
+const L = (c, x1, y1, x2, y2) => { c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); };
+const O = (c, x, y, r, fill) => { c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); fill ? c.fill() : c.stroke(); };
+const TAU = Math.PI * 2;
+
+// Track ribbon: same as popup.js trackDraw (rungs, skewed bottom edge, start ring, checkered flag)
+function drawTrack(c, C, col, opt) {
+  const { pts } = C, DEPTH = 7, SKEW = 5, RUNG = 7, last = pts.length - 1;
+  const bottom = pts.map(q => ({ x: q.x + SKEW, y: q.y + DEPTH }));
+  c.strokeStyle = col.ink; c.lineJoin = 'round';
+  c.globalAlpha = opt.dim || 1; c.lineWidth = 0.9;
+  for (let i = 0; i < pts.length; i += RUNG) L(c, pts[i].x, pts[i].y, bottom[i].x, bottom[i].y);
+  L(c, pts[last].x, pts[last].y, bottom[last].x, bottom[last].y);
+  c.globalAlpha = 0.6 * (opt.dim || 1); c.lineWidth = 1.2;
+  c.beginPath(); bottom.forEach((q, i) => i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y)); c.stroke();
+  c.globalAlpha = opt.dim || 1; c.lineWidth = 1.6;
+  c.beginPath(); pts.forEach((q, i) => i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y)); c.stroke();
+  c.globalAlpha = 0.45; c.strokeStyle = col.text; c.lineWidth = 1.2;
+  O(c, pts[0].x, pts[0].y, 3);
+  c.globalAlpha = 1;
+  const f = pts[last];
+  c.strokeStyle = col.ink; c.lineWidth = 1.4; L(c, f.x, f.y, f.x, f.y - 11);
+  c.globalAlpha = 0.8; c.strokeStyle = col.text; c.lineWidth = 0.8; c.strokeRect(f.x, f.y - 11, 7, 5);
+  c.globalAlpha = 1; c.fillStyle = col.ink;
+  for (let r = 0; r < 2; r++) for (let k = 0; k < 2; k++) if ((r + k) % 2 === 0) c.fillRect(f.x + k * 3.5, f.y - 11 + r * 2.5, 3.5, 2.5);
+}
+
+function glowDot(c, x, y, col) {
+  c.save(); c.shadowColor = col.ink; c.shadowBlur = 6; c.fillStyle = col.ink; O(c, x, y, 2.2, true); c.restore();
+  c.fillStyle = '#fff'; O(c, x, y, 1, true);
+}
+
+const SPRITES = {
+  bike(c, C, p, t, col) {
+    const q = C.posAt(p);
+    c.save(); c.translate(q.x, q.y); c.rotate(q.ang);
+    c.strokeStyle = col.text; c.lineWidth = 1.2;
+    O(c, -4.5, -2, 2.4); O(c, 4.5, -2, 2.4);
+    L(c, -4.5, -2, 4.5, -2); L(c, 0, -2, -0.8, -7); O(c, -0.8, -8.8, 1.6);
+    c.restore();
+    glowDot(c, q.x, q.y, col);
+  },
+
+  hiker(c, C, p, t, col) {
+    const q = C.posAt(p), tan = Math.tan(q.ang), ph = t * TAU / 1.1;
+    const k = Math.min(1, Math.max(0, -q.ang / 0.95));
+    glowDot(c, q.x, q.y, col);
+    c.save(); c.translate(q.x, q.y);
+    c.strokeStyle = col.text; c.fillStyle = col.text; c.lineWidth = 1.2; c.lineCap = 'round'; c.lineJoin = 'round';
+    const stride = 2.4 * (1 - 0.45 * k);
+    const foot = s => { const fx = s * Math.sin(ph) * stride; return { x: fx, y: fx * tan - Math.max(0, s * Math.cos(ph)) * 0.9 }; };
+    const fA = foot(1), fB = foot(-1);
+    const hip = { x: 0.3 * k, y: (fA.y + fB.y) / 2 - 4.9 };
+    const leg = f => {
+      const dx = f.x - hip.x, dy = f.y - hip.y, d = Math.min(5.7, Math.hypot(dx, dy)) || 1, D = Math.hypot(dx, dy) || 1;
+      const ex = hip.x + dx / D * d, ey = hip.y + dy / D * d, h = Math.sqrt(Math.max(0, 2.9 * 2.9 - d * d / 4));
+      const kx = (hip.x + ex) / 2 + dy / D * h, ky = (hip.y + ey) / 2 - dx / D * h;
+      c.beginPath(); c.moveTo(hip.x, hip.y); c.lineTo(kx, ky); c.lineTo(ex, ey); c.stroke();
+    };
+    c.globalAlpha = 0.55; leg(fB); c.globalAlpha = 1; leg(fA);
+    const lean = Math.max(-0.1, Math.min(0.5, 0.12 + -q.ang * 0.4));
+    const sh = { x: hip.x + Math.sin(lean) * 4.4, y: hip.y - Math.cos(lean) * 4.4 };
+    c.save(); c.translate((hip.x + sh.x) / 2, (hip.y + sh.y) / 2); c.rotate(lean);
+    c.fillStyle = col.ink; c.beginPath(); c.roundRect(-3.3, -2.6, 2.5, 4.8, 0.8); c.fill();
+    c.restore();
+    L(c, hip.x, hip.y, sh.x, sh.y);
+    O(c, sh.x + Math.sin(lean) * 1.9 + 0.3, sh.y - Math.cos(lean) * 1.9, 1.5);
+    const hand = { x: sh.x + 2.0 - 0.6 * k, y: sh.y + 2.2 - 1.4 * k + Math.sin(ph) * 0.3 * (1 - k) };
+    L(c, sh.x, sh.y + 0.3, hand.x, hand.y);
+    if (k < 1) {
+      let tipX = hand.x + 1.2 + Math.sin(ph + 1.2) * 1.3;
+      if (tan < 0) tipX = Math.min(tipX, (hand.y + 1.5) / tan);
+      c.globalAlpha = 0.85 * (1 - k); c.lineWidth = 0.8; L(c, hand.x, hand.y - 1.6, tipX, tipX * tan);
+    }
+    c.restore();
+  },
+  goat(c, C, p, t, col) {
+    const q = C.posAt(p), ph = t * TAU / 0.7;
+    glowDot(c, q.x, q.y, col);
+    c.save(); c.translate(q.x, q.y); c.rotate(q.ang * 0.8);
+    c.strokeStyle = col.text; c.lineWidth = 1.1; c.lineCap = 'round';
+    const bob = -Math.abs(Math.sin(ph)) * 0.5;
+    const leg = (bx, phase, far) => {
+      const fx = bx + Math.sin(phase) * 1.5, lift = Math.max(0, Math.cos(phase)) * 0.9;
+      c.globalAlpha = far ? 0.5 : 1; L(c, bx, -5 + bob, fx, -lift);
+    };
+    leg(-3.0, ph + Math.PI, true); leg(3.2, ph, true);
+    leg(-3.4, ph, false); leg(2.8, ph + Math.PI, false);
+    c.globalAlpha = 1;
+    c.fillStyle = col.text; c.globalAlpha = 0.25;
+    c.beginPath(); c.ellipse(0, -6.6 + bob, 4.7, 2.3, 0, 0, TAU); c.fill();
+    c.globalAlpha = 1; c.stroke();
+    L(c, 3.6, -7.6 + bob, 5.2, -10.0 + bob);
+    c.beginPath(); c.ellipse(6.3, -10.0 + bob, 1.6, 1.0, 0.45, 0, TAU); c.stroke();
+    c.lineWidth = 0.8; L(c, 7.1, -9.2 + bob, 7.0, -8.0 + bob);
+    L(c, -4.6, -7.6 + bob, -5.5, -8.8 + bob);
+    c.strokeStyle = col.ink; c.lineWidth = 1.2;
+    c.beginPath(); c.moveTo(5.9, -11.0 + bob); c.quadraticCurveTo(5.2, -13.6 + bob, 3.6, -12.9 + bob); c.stroke();
+    c.restore();
+  },
+
+  gondola(c, C, p, t, col) {
+    c.strokeStyle = col.text; c.lineWidth = 0.9; c.globalAlpha = 0.55;
+    C.pyl.forEach(py => {
+      const gy = C.pts[py.i].y;
+      L(c, py.x, gy, py.x, py.y); L(c, py.x - 2, py.y + 0.5, py.x + 2, py.y + 0.5);
+    });
+    c.globalAlpha = 0.75; c.lineWidth = 0.8;
+    c.beginPath(); C.pyl.forEach((py, k) => k ? c.lineTo(py.x, py.y) : c.moveTo(py.x, py.y)); c.stroke();
+    c.globalAlpha = 1;
+    const q = C.posAt(p), cy = C.cableY(q.x);
+    glowDot(c, q.x, q.y, col);
+    c.save(); c.translate(q.x, cy); c.rotate(Math.sin(t * TAU / 2.6) * 0.13);
+    c.strokeStyle = col.text; c.lineWidth = 1.1; c.fillStyle = col.text;
+    O(c, 0, 0, 1.1, true);
+    L(c, 0, 0, 0, 4);
+    L(c, -3.6, 4, 3.6, 4);
+    c.beginPath(); c.roundRect(-4.6, 4.6, 9.2, 7, 1.6);
+    c.globalAlpha = 0.22; c.fillStyle = col.ink; c.fill(); c.globalAlpha = 1; c.stroke();
+    c.fillStyle = col.ink; c.fillRect(-3.4, 6.0, 2.9, 2.4); c.fillRect(0.5, 6.0, 2.9, 2.4);
+    c.restore();
+  },
+
+  train(c, C, p, t, col) {
+    const q = C.posAt(p);
+    glowDot(c, q.x, q.y, col);
+    c.save(); c.translate(q.x, q.y); c.rotate(q.ang);
+    c.strokeStyle = col.text; c.lineWidth = 1.1; c.fillStyle = col.text;
+    const spin = t * TAU / 1.2;
+    [-4, 3.6].forEach(wx => {
+      O(c, wx, -1.7, 1.6);
+      L(c, wx - Math.cos(spin) * 1.6, -1.7 - Math.sin(spin) * 1.6, wx + Math.cos(spin) * 1.6, -1.7 + Math.sin(spin) * 1.6);
+    });
+    L(c, -6.4, -3.3, 6.2, -3.3);
+    c.beginPath(); c.roundRect(-6.4, -10.2, 4.8, 6.9, 0.8); c.stroke();
+    c.fillStyle = col.ink; c.fillRect(-5.3, -9.0, 2.6, 2.4);
+    L(c, -7.0, -10.4, -1.2, -10.4);
+    c.beginPath(); c.roundRect(-1.4, -7.8, 7.4, 4.5, 2); c.globalAlpha = 0.22; c.fill(); c.globalAlpha = 1; c.stroke();
+    c.fillStyle = col.text; c.fillRect(3.4, -10.4, 1.6, 2.6);
+    c.translate(4.2, -10.6); c.rotate(-q.ang);
+    for (let k = 0; k < 4; k++) {
+      const a = ((t / 0.6) + k / 4) % 1;
+      c.globalAlpha = (1 - a) * 0.55; c.fillStyle = col.text;
+      O(c, -a * 7, -a * 9, 0.8 + a * 2.0, true);
+    }
+    c.restore();
+  },
+
+  snail(c, C, p, t, col) {
+    const q = C.posAt(p), d = p * C.len, e = (Math.sin(t * TAU / 1.6) + 1) / 2 * 1.5;
+    c.save(); c.strokeStyle = col.ink; c.lineCap = 'round'; c.lineJoin = 'round';
+    c.shadowColor = col.ink; c.shadowBlur = 4; c.globalAlpha = 0.55; c.lineWidth = 2.6;
+    c.beginPath(); c.moveTo(C.pts[0].x, C.pts[0].y);
+    for (let i = 1; i < q.i; i++) c.lineTo(C.pts[i].x, C.pts[i].y);
+    c.lineTo(q.x, q.y); c.stroke(); c.restore();
+    glowDot(c, q.x, q.y, col);
+    c.save(); c.translate(q.x, q.y); c.rotate(q.ang);
+    c.strokeStyle = col.text; c.fillStyle = col.text; c.lineWidth = 1.0; c.lineJoin = 'round';
+    c.beginPath(); c.moveTo(-6.8, -0.4); c.lineTo(3.6 + e, -0.4);
+    c.quadraticCurveTo(6.6 + e, -0.4, 6.1 + e, -2.8);
+    c.quadraticCurveTo(5.2 + e, -3.6, 3.6 + e * 0.6, -2.2); c.lineTo(-5.2, -1.4); c.closePath();
+    c.globalAlpha = 0.3; c.fill(); c.globalAlpha = 1; c.stroke();
+    c.lineWidth = 0.8; L(c, 5.7 + e, -3.0, 6.8 + e, -5.9); L(c, 5.0 + e, -3.1, 5.3 + e, -6.1);
+    O(c, 6.8 + e, -5.9, 0.7, true); O(c, 5.3 + e, -6.1, 0.7, true);
+    const sx = -1.6 - e * 0.15, sy = -5.0;
+    c.fillStyle = col.ink; c.globalAlpha = 0.28; O(c, sx, sy, 4.1, true); c.globalAlpha = 1;
+    c.strokeStyle = col.ink; c.lineWidth = 1.1; O(c, sx, sy, 4.1);
+    c.beginPath();
+    for (let a = 0; a <= 3.4 * Math.PI; a += 0.2) { const r = 3.6 * (1 - a / (3.8 * Math.PI)); c.lineTo(sx + Math.cos(a + Math.PI) * r, sy + Math.sin(a + Math.PI) * r); }
+    c.lineWidth = 0.8; c.stroke();
+    c.restore();
+  },
+
+  balloon(c, C, p, t, col) {
+    const q = C.posAt(p);
+    const bx = q.x + Math.sin(t * TAU / 5) * 0.9, by = Math.max(8, q.y - 21) + Math.sin(t * TAU / 3.2) * 1.4;
+    c.fillStyle = col.text; c.globalAlpha = 0.2;
+    c.beginPath(); c.ellipse(q.x, q.y + 0.5, 3.2, 1.0, 0, 0, TAU); c.fill(); c.globalAlpha = 1;
+    glowDot(c, q.x, q.y, col);
+    c.save();
+    const env = (sx) => {
+      c.beginPath(); c.moveTo(bx - 1.5 * sx, by + 7);
+      c.quadraticCurveTo(bx - 5.6 * sx, by + 3, bx - 5.4 * sx, by);
+      c.ellipse(bx, by, 5.4 * sx, 5.4, 0, Math.PI, 0);
+      c.quadraticCurveTo(bx + 5.6 * sx, by + 3, bx + 1.5 * sx, by + 7); c.closePath();
+    };
+    env(1); c.fillStyle = col.ink; c.globalAlpha = 0.35; c.fill(); c.globalAlpha = 1;
+    c.strokeStyle = col.ink; c.lineWidth = 0.8; env(0.42); c.stroke();
+    c.strokeStyle = col.text; c.lineWidth = 1.1; env(1); c.stroke();
+    c.lineWidth = 0.7; L(c, bx - 1.5, by + 7, bx - 1.3, by + 9.2); L(c, bx + 1.5, by + 7, bx + 1.3, by + 9.2);
+    c.fillStyle = col.text; c.globalAlpha = 0.8; c.fillRect(bx - 1.7, by + 9.2, 3.4, 2.4); c.globalAlpha = 1;
+    const flick = (t % 2.4) < 0.5;
+    if (flick) { c.fillStyle = col.ink; c.beginPath(); c.moveTo(bx - 0.8, by + 8.4); c.lineTo(bx, by + 5.6); c.lineTo(bx + 0.8, by + 8.4); c.fill(); }
+    c.restore();
+  },
+};
+
+const S = { pace: 'demo', fps: 60, state: 'running', manual: null };
+const qs = new URLSearchParams(location.search);
+if (qs.has('p') && qs.get('p') !== 'steepest') S.manual = +qs.get('p');
+if (qs.has('state')) S.state = qs.get('state');
+const tFixed = qs.has('t') ? +qs.get('t') : null;
+
+let course;
+function setTerrain(name) {
+  course = buildCourse(0x2f6b1d3 | 1, 212, 64, TERRAIN[name]);
+  let m = 0; for (let i = 1; i < course.pts.length; i++) { const a = course.pts[i - 1], b = course.pts[i]; m = Math.max(m, Math.abs(Math.atan2(b.y - a.y, b.x - a.x))); }
+  document.getElementById('slopeInfo').textContent = 'max slope ' + Math.round(m * 180 / Math.PI) + '\u00b0';
+}
+setTerrain(qs.get('terrain') || 'normal');
+if (qs.has('terrain')) document.querySelectorAll('[data-k=terrain] button').forEach(b => b.classList.toggle('active', b.dataset.v === qs.get('terrain')));
+if (qs.get('p') === 'steepest') {
+  let bi = 1, ba = 0; for (let i = 1; i < course.pts.length; i++) { const a = course.pts[i - 1], b = course.pts[i], g = Math.atan2(b.y - a.y, b.x - a.x); if (g < ba) { ba = g; bi = i; } }
+  S.manual = (course.cum[bi - 1] + course.cum[bi]) / 2 / course.len;
+}
+const grid = document.getElementById('grid');
+const cards = VARIANTS.filter(v => !qs.has('only') || qs.get('only').split(',').includes(v.id)).map(v => {
+  const sec = document.createElement('section'); sec.className = 'variant';
+  sec.innerHTML = `<h2>${v.name}<span class="tag">${v.tag}</span></h2><p>${v.desc}</p>
+    <div class="row">
+      <div class="aero-track st-running">
+        <div class="track-head"><div class="track-time">25:00</div><div class="track-pct">0%</div></div>
+        <canvas></canvas>
+        <div class="track-ctl">
+          <button class="aero-btn track-play"><svg viewBox="0 0 12 12" fill="currentColor"><rect x="2.5" y="1.5" width="2.6" height="9" rx="1"></rect><rect x="6.9" y="1.5" width="2.6" height="9" rx="1"></rect></svg><span>Pause</span></button>
+          <button class="aero-btn glass track-stop"><svg viewBox="0 0 12 12" fill="currentColor"><rect x="2.5" y="2.5" width="7" height="7" rx="1.5"></rect></svg></button>
+        </div>
+      </div>
+      <canvas class="zoom"></canvas>
+    </div>`;
+  grid.appendChild(sec);
+  const card = sec.querySelector('.aero-track'), cv = card.querySelector('canvas'), zv = sec.querySelector('.zoom');
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = 212 * dpr; cv.height = 64 * dpr;
+  zv.width = 424 * dpr; zv.height = 128 * dpr;
+  return { v, card, cv, zv, dpr, time: card.querySelector('.track-time'), pct: card.querySelector('.track-pct') };
+});
+
+document.querySelectorAll('.aero-seg').forEach(seg => seg.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  seg.querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+  const k = seg.dataset.k; S[k] = k === 'fps' ? +b.dataset.v : b.dataset.v;
+  if (k === 'pace') S.manual = null;
+  if (k === 'terrain') setTerrain(S.terrain);
+  if (k === 'state' && (S.state === 'paused' || S.state === 'idle')) frozenAt = animT;
+}));
+document.getElementById('scrub').addEventListener('input', e => { S.manual = e.target.value / 1000; });
+const sel = document.getElementById('theme');
+THEMES.forEach(th => { const o = document.createElement('option'); o.value = th.id; o.textContent = th.base + ' / ' + th.name; sel.appendChild(o); });
+sel.addEventListener('change', () => { document.body.removeAttribute('style'); if (sel.value) applyThemeById(sel.value); });
+
+let animT = 0, frozenAt = 0, lastQ = -1;
+const t0 = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const sec = (now - t0) / 1000, tq = Math.floor(sec * S.fps) / S.fps;
+  if (tq === lastQ) return;
+  lastQ = tq;
+  const still = S.state === 'paused' || S.state === 'idle';
+  if (!still) animT = tq;
+  const t = tFixed != null ? tFixed : (still ? frozenAt : animT);
+  let p;
+  if (S.state === 'idle') p = 0;
+  else if (S.manual != null) p = S.manual;
+  else if (S.pace === 'demo') p = Math.min(1, (t % 18) / 16);
+  else p = Math.min(1, 0.35 + t / 1500);
+  if (S.state === 'low' && S.manual == null && S.pace === 'demo') p = 0.9 + 0.1 * Math.min(1, (t % 18) / 16);
+  const rem = Math.round((1 - p) * 1500);
+  cards.forEach(k => {
+    k.card.className = 'aero-track st-' + S.state;
+    k.zv.className = 'zoom' + (S.state === 'idle' ? ' st-idle-z' : S.state === 'paused' ? ' st-paused-z' : '');
+    k.time.textContent = String(Math.floor(rem / 60)).padStart(2, '0') + ':' + String(rem % 60).padStart(2, '0');
+    k.pct.textContent = Math.round(p * 100) + '%';
+    const cs = getComputedStyle(k.card);
+    const col = { ink: cs.getPropertyValue('--accent-ink').trim() || '#5fc98a', text: cs.getPropertyValue('--text').trim() || '#e9ebe9' };
+    [[k.cv, 1], [k.zv, 2]].forEach(([cv, z]) => {
+      const c = cv.getContext('2d');
+      c.setTransform(k.dpr * z, 0, 0, k.dpr * z, 0, 0);
+      if (z === 2 && qs.has('focus')) {
+        const F = +qs.get('focus'), fq = course.posAt(p);
+        c.setTransform(k.dpr * F, 0, 0, k.dpr * F, k.dpr * (212 - fq.x * F), k.dpr * (64 - (fq.y - 6) * F));
+        c.clearRect(-1e3, -1e3, 3e3, 3e3);
+      }
+      c.clearRect(0, 0, 212, 64);
+      drawTrack(c, course, col, {});
+      c.save(); SPRITES[k.v.id](c, course, p, t, col); c.restore();
+    });
+  });
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

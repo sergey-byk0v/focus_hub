@@ -14,9 +14,11 @@
     zoom: 'plannerZoom',
     width: 'plannerTimelineWidth',
     stopwatch: 'focusStopwatch',
+    seen: 'focusStopwatchSeen',
     log: 'focusLog',
     goals: 'focusGoals',
     notes: 'dashboardNotes',
+    goalsFolded: 'dashboardGoalsFolded',
   };
 
   const stored = await chrome.storage.local.get(Object.values(K));
@@ -1156,12 +1158,12 @@
   // ==================== Focus stopwatch ====================
   // focusStopwatch: { phase:'idle' } | { phase:'running', since, sessionMs } | { phase:'paused', sessionMs }
   // focusLog: [{ start, end }] closed segments (epoch ms). Totals are always derived, never stored.
+  // focusStopwatchSeen: last epoch ms a dashboard tab was open while running (minute tick + pagehide).
 
   const IDLE = { phase: 'idle' };
   const LOG_RETENTION_MS = 60 * DAY_MS;
   const GOAL_LIMITS = {
     dailyMin: { step: 30, min: 30, max: 12 * 60, def: 120 },
-    weeklyMin: { step: 60, min: 60, max: 70 * 60, def: 600 },
   };
 
   function parseStopwatch(v) {
@@ -1178,7 +1180,11 @@
       const L = GOAL_LIMITS[k];
       out[k] = v && Number.isFinite(v[k]) ? Math.max(L.min, Math.min(L.max, v[k])) : L.def;
     });
+    out.weekDays = v && v.weekDays === 5 ? 5 : 7;
     return out;
+  }
+  function weeklyGoalMs() {
+    return goals.dailyMin * goals.weekDays * MIN_MS;
   }
 
   let sw = parseStopwatch(stored[K.stopwatch]);
@@ -1201,10 +1207,9 @@
     },
   };
 
-  function dispatch(cmd) {
+  function dispatch(cmd, now = Date.now()) {
     const transition = SW[sw.phase][cmd];
     if (!transition) return;
-    const now = Date.now();
     const result = transition(sw, now);
     sw = result[0];
     const patch = { [K.stopwatch]: sw };
@@ -1239,7 +1244,6 @@
   let courseKey = '';
   let cw = 0;
   let ch = 0;
-  let wheel = 0;
 
   function mulberry32(a) {
     return function () {
@@ -1412,35 +1416,6 @@
     for (let rr = 0; rr < 2; rr++) for (let cc = 0; cc < 2; cc++) if ((rr + cc) % 2 === 0) ctx.fillRect(f.x + cc * fw / 2, f.y - fh - 2 + rr * fh * 0.225, fw / 2, fh * 0.225);
     if (done) ctx.restore();
 
-    // Rider: spokes spin while running; ink follows --text so light themes keep contrast.
-    const lean = sw.phase === 'running' ? 1 : 0;
-    ctx.save();
-    ctx.translate(here.x, here.y);
-    ctx.rotate(here.ang);
-    ctx.scale(S, S);
-    ctx.strokeStyle = inkA(1);
-    ctx.lineWidth = 1.2 / S * 1.1;
-    [-4.5, 4.5].forEach(function (wx) {
-      ctx.beginPath();
-      ctx.arc(wx, -2.4, 2.4, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.save();
-      ctx.translate(wx, -2.4);
-      ctx.rotate(wheel);
-      ctx.lineWidth = 0.5;
-      ctx.beginPath();
-      ctx.moveTo(-2.4, 0); ctx.lineTo(2.4, 0);
-      ctx.moveTo(0, -2.4); ctx.lineTo(0, 2.4);
-      ctx.stroke();
-      ctx.restore();
-    });
-    strokePath(ctx, [{ x: -4.5, y: -2.4 }, { x: 4.5, y: -2.4 }]);
-    strokePath(ctx, [{ x: 0, y: -2.4 }, { x: -0.8 + 0.6 * lean, y: -7 }]);
-    ctx.beginPath();
-    ctx.arc(-0.8 + 0.9 * lean, -8.8, 1.6, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-
     const halo = ctx.createRadialGradient(here.x, here.y, 0, here.x, here.y, 9 * S);
     halo.addColorStop(0, acc(0.45));
     halo.addColorStop(1, acc(0));
@@ -1460,6 +1435,12 @@
     ctx.beginPath();
     ctx.arc(here.x, here.y, 1.1 * S, 0, Math.PI * 2);
     ctx.fill();
+
+    // Hiker; ink follows --text so light themes keep contrast. The 1 Hz ticker lands once per
+    // session second, so each second is a half step: the stride alternates instead of aliasing.
+    ctx.translate(here.x, here.y);
+    ctx.scale(S, S);
+    drawTrackHiker(ctx, here.ang, (Math.floor(sessionMs() / 1000) * 0.5 + 0.25) * Math.PI * 2, inkA(1), acc(1), 1.2 / S * 1.1);
     ctx.restore();
   }
 
@@ -1483,7 +1464,7 @@
   function renderTrack() {
     const now = Date.now();
     const have = scope === 'day' ? focusedIn(startOfDay(now), now + 1) : focusedIn(startOfWeek(now), now + 1);
-    const goal = (scope === 'day' ? goals.dailyMin : goals.weeklyMin) * MIN_MS;
+    const goal = scope === 'day' ? goals.dailyMin * MIN_MS : weeklyGoalMs();
     const done = have >= goal;
     $('sw-time').textContent = fmtHMS(sessionMs());
     goalLeft.classList.toggle('done', done);
@@ -1500,7 +1481,6 @@
       stopBtn.disabled = sw.phase === 'idle';
       renderedPhase = sw.phase;
     }
-    if (sw.phase === 'running') wheel += 0.25;
     drawTrack(Math.min(1, have / goal), done);
   }
 
@@ -1521,7 +1501,7 @@
     goalLine.appendChild(goalTag);
     bars.appendChild(goalLine);
 
-    days.forEach(function (name, i) {
+    days.slice(0, goals.weekDays).forEach(function (name, i) {
       // Local midnight of each weekday; DST-safe via setDate.
       const d = new Date(sow);
       d.setDate(d.getDate() + i);
@@ -1558,29 +1538,32 @@
     });
 
     const wk = focusedIn(sow, now + 1);
-    const wkGoal = goals.weeklyMin * MIN_MS;
+    const wkGoal = weeklyGoalMs();
     $('wk-total').innerHTML = '<b>' + fmtHM(wk) + '</b> / ' + fmtHM(wkGoal);
     $('wk-meter').style.width = Math.min(100, wk / wkGoal * 100) + '%';
   }
 
   function renderGoals() {
     $('goal-daily').value = fmtHM(goals.dailyMin * MIN_MS);
-    $('goal-weekly').value = fmtHM(goals.weeklyMin * MIN_MS);
+    $('goal-weekly').value = fmtHM(weeklyGoalMs());
+    $('goal-days').querySelectorAll('[data-days]').forEach(function (b) {
+      b.classList.toggle('active', Number(b.dataset.days) === goals.weekDays);
+    });
   }
 
-  // Focus segments as capsules on today's timeline; the live segment pulses.
+  // Focus segments as capsules on today's timeline.
   function renderFocusLayer() {
     const now = Date.now(), sod = startOfDay(now);
     const scale = timelineScale();
-    const segs = log.filter(function (s) { return s.end > sod; }).map(function (s) { return [s.start, s.end, false]; });
-    if (sw.phase === 'running') segs.push([sw.since, now, true]);
+    const segs = log.filter(function (s) { return s.end > sod; }).map(function (s) { return [s.start, s.end]; });
+    if (sw.phase === 'running') segs.push([sw.since, now]);
     focusLayer.innerHTML = '';
     segs.forEach(function (seg) {
       const a = Math.max(rangeStartMin(), (Math.max(seg[0], sod) - sod) / MIN_MS);
       const b = Math.min(rangeEndMin(), (seg[1] - sod) / MIN_MS);
       if (b < a) return;
       const el = document.createElement('div');
-      el.className = 'focus-seg aero-vfill aero-capsule' + (seg[2] ? ' live' : '');
+      el.className = 'focus-seg aero-vfill aero-capsule';
       el.style.top = minuteToY(a, scale) + 'px';
       el.style.height = Math.max(4, (b - a) * scale) + 'px';
       el.title = 'Focused ' + fmtHM(seg[1] - seg[0]);
@@ -1599,12 +1582,31 @@
   stopBtn.addEventListener('click', function () { dispatch('stop'); });
 
   $('goals').addEventListener('click', function (e) {
-    const btn = e.target.closest('[data-goal]');
+    const btn = e.target.closest('[data-goal], [data-days]');
     if (!btn) return;
-    const k = btn.dataset.goal, L = GOAL_LIMITS[k];
-    goals = Object.assign({}, goals, { [k]: Math.max(L.min, Math.min(L.max, goals[k] + L.step * parseInt(btn.dataset.dir, 10))) });
+    if (btn.dataset.days) {
+      goals = Object.assign({}, goals, { weekDays: Number(btn.dataset.days) });
+    } else {
+      const k = btn.dataset.goal, L = GOAL_LIMITS[k];
+      goals = Object.assign({}, goals, { [k]: Math.max(L.min, Math.min(L.max, goals[k] + L.step * parseInt(btn.dataset.dir, 10))) });
+    }
     chrome.storage.local.set({ [K.goals]: goals });
     renderFocus();
+  });
+
+  function applyGoalsFold(folded) {
+    $('goals-pane').classList.toggle('folded', folded);
+    $('goals').hidden = folded;
+    const btn = $('goals-fold');
+    btn.setAttribute('aria-expanded', String(!folded));
+    btn.setAttribute('aria-label', folded ? 'Unfold goals' : 'Fold goals');
+  }
+  applyGoalsFold(stored[K.goalsFolded] === true);
+
+  $('goals-pane').querySelector('.pane-h').addEventListener('click', function () {
+    const folded = !$('goals').hidden;
+    applyGoalsFold(folded);
+    chrome.storage.local.set({ [K.goalsFolded]: folded });
   });
 
   $('scope-seg').addEventListener('click', function (e) {
@@ -1696,6 +1698,7 @@
     if (focusChanged) { renderFocus(); syncTicker(); }
 
     if (changes[K.theme]) { applyTheme(changes[K.theme].newValue); renderTrack(); }
+    if (changes[K.goalsFolded]) applyGoalsFold(changes[K.goalsFolded].newValue === true);
 
     if (changes[K.notes]) {
       const incoming = parseNotes(changes[K.notes].newValue);
@@ -1719,24 +1722,33 @@
   });
 
   // ==================== Ticker ====================
-  // ~10 Hz only while the stopwatch runs (spinning wheels + live clock); minute tick otherwise.
+  // 1 Hz only while the stopwatch runs; minute tick otherwise. Every frame costs real compositor/GPU
+  // time on this page, so nothing here may animate faster. Each tick lands just past the session's
+  // next whole second, so the clock never skips or repeats a second.
 
-  let fastTimer = null;
-  let fastCount = 0;
+  let tickTimer = null;
 
   function syncTicker() {
-    if (sw.phase === 'running' && !fastTimer) {
-      fastTimer = setInterval(function () {
-        renderTrack();
-        if (++fastCount % 10 === 0) { renderWeek(); renderFocusLayer(); }
-      }, 100);
-    } else if (sw.phase !== 'running' && fastTimer) {
-      clearInterval(fastTimer);
-      fastTimer = null;
-    }
+    if (sw.phase === 'running' && !tickTimer) scheduleTick();
+    else if (sw.phase !== 'running' && tickTimer) { clearTimeout(tickTimer); tickTimer = null; }
   }
 
+  function scheduleTick() {
+    tickTimer = setTimeout(function () {
+      renderTrack();
+      renderWeek();
+      renderFocusLayer();
+      scheduleTick();
+    }, 1020 - sessionMs() % 1000);
+  }
+
+  function markSeen() {
+    if (sw.phase === 'running') chrome.storage.local.set({ [K.seen]: Date.now() });
+  }
+  window.addEventListener('pagehide', markSeen);
+
   function minuteTick() {
+    markSeen();
     if (renderedDay !== todayStr()) renderTimeline();
     else updateNowLine();
     renderFocus();
@@ -1767,6 +1779,13 @@
   new ResizeObserver(layoutDeck).observe(cardDeck);
   new ResizeObserver(function () { renderTimeline(); }).observe(timelineScroll);
   new ResizeObserver(function () { renderTrack(); }).observe(canvas);
+
+  // The stopwatch counts only while a dashboard tab is open. The first tab to open after the last one
+  // closed ends the running segment where the closed tabs were last seen. Tabs share one renderer
+  // thread, so tabs restored together run this block one at a time and only the first one pauses.
+  const otherDashboardOpen = chrome.extension.getViews({ type: 'tab' }).some(function (v) { return v !== window && v.focusDashboardOpen; });
+  window.focusDashboardOpen = true;
+  if (sw.phase === 'running' && !otherDashboardOpen) dispatch('pause', Math.max(sw.since, Math.min(Date.now(), stored[K.seen] || 0)));
 
   updateDateLabels();
   showPad('today');

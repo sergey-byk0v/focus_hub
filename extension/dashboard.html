@@ -47,8 +47,10 @@
               <div class="wk-meter aero-field"><div class="aero-vfill" id="wk-meter"></div></div>
             </div>
           </div>
-          <div class="aero-pane-lite aero-sheen pane">
-            <div class="pane-h aero-pane-head"><h2 class="aero-tick">Goals</h2></div>
+          <div class="aero-pane-lite aero-sheen pane goals-pane" id="goals-pane">
+            <div class="pane-h aero-pane-head"><h2 class="aero-tick">Goals</h2>
+              <span class="right"><button type="button" class="fold-btn" id="goals-fold" aria-expanded="true" aria-controls="goals" aria-label="Fold goals"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></span>
+            </div>
             <div class="goals-body" id="goals">
               <div class="goal-row"><label for="goal-daily">Daily</label>
                 <div class="stepper">
@@ -59,9 +61,11 @@
               </div>
               <div class="goal-row"><label for="goal-weekly">Weekly</label>
                 <div class="stepper">
-                  <button class="aero-btn glass" type="button" data-goal="weeklyMin" data-dir="-1" aria-label="Decrease weekly goal">&#8722;</button>
+                  <div class="aero-seg mini aero-strip" id="goal-days" role="group" aria-label="Weekly goal days">
+                    <button type="button" data-days="5">5 days</button>
+                    <button type="button" data-days="7">7 days</button>
+                  </div>
                   <input class="aero-field" id="goal-weekly" readonly>
-                  <button class="aero-btn glass" type="button" data-goal="weeklyMin" data-dir="1" aria-label="Increase weekly goal">+</button>
                 </div>
               </div>
             </div>
@@ -124,6 +128,7 @@
     </main>
   </div>
   <script src="theme-data.js"></script>
+  <script src="track-sprite.js"></script>
   <script src="dashboard.js"></script>
 </body>
 </html>

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Dashboard width fix: before / after</title>
+<style>
+body { margin: 0; padding: 24px; background: #1b1b1f; color: #e9ebe9; font: 14px 'Segoe UI', sans-serif; }
+h1 { font-size: 20px; margin: 0 0 4px; } p { color: #aaa; margin: 0 0 20px; }
+section { margin-bottom: 36px; } h2 { font-size: 15px; margin: 0 0 8px; } h2 span { color: #aaa; font-weight: 400; }
+.pair { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+figure { margin: 0; } figcaption { font-size: 12px; color: #aaa; margin-bottom: 4px; }
+img { display: block; max-width: 100%; border: 1px solid #333; border-radius: 6px; }
+</style></head><body>
+<h1>Dashboard width fix</h1><p>Real extension in headless Chrome, paused session, Purple theme.</p>
+<section><h2>890px <span>the reported width</span></h2><div class="pair">
+<figure><figcaption>Before: From/To spills out, Stop squeezed, "to go" overflows</figcaption><img src="responsive_before_890x695.png"></figure>
+<figure><figcaption>After</figcaption><img src="responsive_after_890x695.png"></figure></div></section>
+<section><h2>890px, timeline dragged to its 180px minimum <span>From/To stack on two lines</span></h2><img src="responsive_tl180_890x695.png"></section>
+<section><h2>1440px and 1060px <span>Week/Goals shown while the timer keeps ~460px</span></h2><div class="pair">
+<figure><img src="responsive_after_1440x900.png"></figure><figure><img src="responsive_after_1060x700.png"></figure></div></section>
+<section><h2>1000px and 760px <span>Week/Goals hidden; timer full width; Plan | Notes side by side</span></h2><div class="pair">
+<figure><img src="responsive_after_1000x700.png"></figure><figure><img src="responsive_after_760x700.png"></figure></div></section>
+<section><h2>640px <span>timeline left; timer, Plan, Notes stacked right (page scrolls)</span></h2><img src="responsive_after_640x760.png"></section>
+<section><h2>480px <span>single column: timer, timeline, Plan, Notes</span></h2><img src="responsive_after_480x800.png"></section>
+<section><h2>1100x700 at 1.25x zoom <span>height-limited: Notes squeezed but scrollable (not part of this fix)</span></h2><img src="responsive_zoom_1100x700.png"></section>
+</body></html>
