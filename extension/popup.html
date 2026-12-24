@@ -505,6 +505,8 @@
       font-variant-numeric: tabular-nums;
     }
 
+    #checkinToday { margin-top: 8px; }
+
     /* ==================== Home bento ==================== */
     .status-dot {
       width: 8px;
@@ -1052,6 +1054,7 @@
           <button id="checkinSaveBtn" class="timer-btn aero-btn primary">Save</button>
           <span id="checkinStatus" class="checkin-status">Off</span>
         </div>
+        <div id="checkinToday" class="checkin-status" hidden></div>
       </div>
     </div>
 
@@ -1245,6 +1248,14 @@
         </label>
       </div>
       <div class="section-box aero-pane-lite">
+        <div class="section-header"><h2 class="section-title">Backup</h2></div>
+        <div style="display:flex; gap:6px; margin-top:8px;">
+          <button id="backupExportBtn" class="timer-btn aero-btn primary" style="font-size:12px;">Export</button>
+          <button id="backupImportBtn" class="timer-btn aero-btn glass" style="font-size:12px;">Import…</button>
+        </div>
+        <div style="margin-top:6px; font-size:12px; color:var(--text-subtle);">All your data and settings in one JSON file.</div>
+      </div>
+      <div class="section-box aero-pane-lite">
         <div class="section-header"><h2 class="section-title">Visible Tabs</h2></div>
         <div id="tabToggleList">
           <label class="toggle-row" style="margin-bottom:6px;">
@@ -1285,6 +1296,7 @@
 
   <script src="theme-data.js"></script>
   <script src="track-sprite.js"></script>
+  <script src="backup.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

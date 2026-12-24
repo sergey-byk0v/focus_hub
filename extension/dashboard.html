@@ -20,7 +20,7 @@
         <div class="focus-track aero-track aero-scene st-idle" id="track-card">
           <div class="track-head">
             <div class="head-left">
-              <span class="head-kicker"><span class="aero-led"></span><span id="kicker">Focus session</span></span>
+              <span class="head-kicker"><span class="aero-led"></span><span id="kicker">Focus session</span><span id="session-block"></span></span>
               <span class="track-time aero-digits" id="sw-time">0:00:00</span>
             </div>
             <div class="aero-seg mini aero-strip" id="scope-seg">
@@ -31,9 +31,6 @@
           <canvas id="track-canvas"></canvas>
           <div class="track-ctl">
             <button class="aero-btn track-play" id="play-btn" type="button"></button>
-            <button class="aero-btn glass track-stop" id="stop-btn" type="button" title="Stop and log session">
-              <svg viewBox="0 0 10 10"><rect width="10" height="10" rx="1.5" fill="currentColor"/></svg>
-            </button>
             <span class="goal-left" id="goal-left"></span>
           </div>
         </div>
@@ -109,23 +106,26 @@
 
       <section class="area-plan aero-pane aero-sheen pane" id="cards-panel">
         <div class="pane-h aero-pane-head">
-          <h2 class="aero-tick">Plan</h2><span class="sub" id="plan-sum"></span>
+          <h2 class="aero-tick">To-dos</h2><span class="sub" id="plan-sum"></span>
           <span class="right"><button id="add-card-btn" class="aero-btn glass mini" type="button">+ Card</button></span>
         </div>
         <div id="card-deck"></div>
       </section>
 
-      <section class="area-notes aero-pane aero-sheen pane">
-        <div class="pane-h aero-pane-head"><h2 class="aero-tick">Notes</h2><span class="sub" id="notes-date"></span></div>
-        <div class="note-tabs" id="note-tabs">
-          <button class="aero-btn glass selected" type="button" data-pad="today">Today</button>
-          <button class="aero-btn glass" type="button" data-pad="inbox">Inbox</button>
-          <button class="aero-btn glass" type="button" data-pad="ideas">Ideas</button>
+      <section class="area-quests aero-pane aero-sheen pane" id="quests-panel">
+        <div class="pane-h aero-pane-head">
+          <h2 class="aero-tick">Daily quests</h2>
+          <span class="right"><button id="clear-quests-btn" class="aero-btn glass mini" type="button">Clear</button></span>
         </div>
-        <textarea class="notes-area aero-field aero-paper" id="notes" placeholder="Jot down distractions, next steps, ideas…"></textarea>
-        <div class="notes-foot"><span id="notes-count"></span><span id="notes-saved">Saved</span></div>
+        <div id="quest-scroll">
+          <div id="quest-list"></div>
+          <button id="add-quest-btn" type="button">+ one more</button>
+        </div>
       </section>
     </main>
+  </div>
+  <div id="undo-toast" class="aero-lift" role="status" hidden>
+    <div class="aero-strip"><span id="undo-text"></span><button type="button" class="aero-btn glass" id="undo-btn">Undo</button></div>
   </div>
   <script src="theme-data.js"></script>
   <script src="track-sprite.js"></script>

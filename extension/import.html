@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Focus Hub — Import backup</title>
+  <link rel="stylesheet" href="aero.css">
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color:var(--text); min-height:100vh; display:flex; align-items:center; justify-content:center; }
+    main { width:440px; max-width:90%; padding:28px; display:flex; flex-direction:column; gap:14px; line-height:1.45; }
+    h1 { font-size:1.2rem; }
+    p { font-size:0.9rem; color:var(--text-secondary); }
+    #error { color:var(--danger-text, var(--danger)); }
+    .row { display:flex; gap:8px; }
+    .aero-btn { padding:9px 16px; font:inherit; font-size:0.9rem; font-weight:600; cursor:pointer; text-align:center; }
+    .aero-btn.glass { color:var(--text); }
+    [hidden] { display:none !important; }
+  </style>
+</head>
+<body class="aero">
+  <main class="aero-pane">
+    <h1>Import backup</h1>
+    <p id="intro">Choose a backup file exported from Focus Hub. You can review it before anything changes.</p>
+    <p id="error" role="alert" hidden></p>
+    <div id="confirm" hidden>
+      <p id="summary"></p>
+    </div>
+    <div class="row">
+      <button id="choose" type="button" class="aero-btn">Choose file</button>
+      <button id="replace" type="button" class="aero-btn danger" hidden>Replace my data</button>
+      <button id="cancel" type="button" class="aero-btn glass" hidden>Cancel</button>
+    </div>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+  </main>
+  <script src="theme-data.js"></script>
+  <script src="backup.js"></script>
+  <script src="import.js"></script>
+</body>
+</html>

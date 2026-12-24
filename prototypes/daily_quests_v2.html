@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Daily quests: 12 designs</title>
+<link rel="stylesheet" href="../extension/aero.css">
+<link rel="stylesheet" href="../extension/dashboard.css">
+<style>
+#mock { position: fixed; right: 140px; top: 20px; z-index: 950; display: flex; gap: 10px; }
+#mock .aero-seg button { min-width: 26px; padding: 3px 8px; }
+.area-notes { display: none !important; }
+#grid { grid-template-columns: var(--tl-w,250px) 1.2fr 1fr; }
+.quests { grid-area: notes; min-height: 0; min-width: 0; }
+body[data-v="9"] #grid { grid-template-areas: "tl focus focus" "tl plan plan"; }
+/* shared */
+.quests .qs { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.quests .wipe { visibility: hidden; }
+.quests:hover .wipe, .quests.all .wipe, .quests:focus-within .wipe { visibility: visible; }
+.qk { font-weight: 700; color: var(--accent-ink); font-variant-numeric: tabular-nums; flex: none; }
+.tx { min-width: 0; overflow-wrap: anywhere; outline: none; cursor: text; border-radius: 3px; flex: 1; }
+.tx:empty::before { content: attr(data-ph); color: var(--text-muted); }
+.tx:focus { box-shadow: 0 1px 0 var(--accent-ink); }
+.q { transition: opacity .2s; }
+.q.done .tx { color: var(--text-muted); text-decoration: line-through; }
+.add { background: none; border: 0; color: var(--text-muted); font-size: 12px; text-align: left; padding: 6px 0; align-self: flex-start; }
+.add:hover { color: var(--text); }
+body.aero .quests input.big { width: 20px; height: 20px; border-radius: 6px; }
+body.aero .quests input.big::after { left: 6px; top: 2px; width: 6px; height: 11px; }
+/* 1 one card, same anatomy as a to-do card */
+.v1 .card { gap: 0; } .v1 .q { display: flex; align-items: center; gap: 9px; padding: 5px 0; font-size: 14px; } .v1 .qk { font-size: 12px; width: 20px; }
+/* 2 three cards stacked */
+.v2 .qs { gap: 9px; } .v2 .q { position: relative; padding: 12px 14px; display: flex; align-items: center; gap: 12px; font-size: 14px; } .v2 .q.done { opacity: .6; } .v2 .q { cursor: grab; touch-action: none; } .v2 .q.lifted { opacity: .35; } .q-ghost { position: fixed; z-index: 1000; pointer-events: none; margin: 0; opacity: .92; } body.qdrag, body.qdrag * { cursor: grabbing !important; user-select: none !important; }
+.v2 .qk { color: var(--text-secondary); font-size: 12px; }
+/* 3 plain large type */
+.v3 .q { display: grid; grid-template-columns: 34px 1fr auto; align-items: baseline; padding: 15px 2px; font-size: 19px; font-weight: 600; line-height: 1.3; border-bottom: 1px solid color-mix(in srgb, var(--text) 10%, transparent); } .v3 .qk { font-size: 13px; } .v3 .q input { align-self: center; }
+/* 4 paper */
+.v4 .sheet { flex: 1; padding: 10px 14px 10px 0; font-size: 15px; } .v4 .q { display: grid; grid-template-columns: 35px 1fr auto; column-gap: 12px; margin-bottom: 24px; line-height: 24px; } .v4 .qk { font-size: 12px; text-align: center; } .v4 .q input { margin-top: 9px; } .v4 .add { padding: 0 0 0 47px; line-height: 24px; }
+/* 5 trail */
+.v5 .qs { padding: 34px 4px 0 6px; } .v5 .q { position: relative; display: grid; grid-template-columns: 30px 1fr; column-gap: 14px; padding-bottom: 32px; font-size: 15px; } .v5 .q::before { content: ''; position: absolute; left: 14px; top: 26px; bottom: -4px; width: 2px; border-radius: 1px; background: color-mix(in srgb, var(--text) 16%, transparent); } .v5 .q.done::before { background: var(--accent-ink); }
+.v5 .q > div { padding-top: 4px; display: flex; gap: 10px; } .v5 .qk { font-size: 12px; padding-top: 2px; }
+body.aero .v5 .q input { width: 18px; height: 18px; border-radius: 50%; margin: 6px 0 0 6px; } body.aero .v5 .q input::after { left: 6px; top: 2px; }
+.v5 canvas { position: absolute; left: -7px; top: -29px; width: 44px; height: 36px; pointer-events: none; } .v5 .end { display: flex; align-items: center; gap: 21px; color: var(--text-muted); font-size: 13px; padding-left: 9px; } .v5 .end svg { width: 14px; height: 16px; } .v5.all .end { color: var(--accent-ink); font-weight: 600; }
+/* 6 peaks */
+.v6 .qs { justify-content: flex-end; } .v6 .range { flex: 1; min-height: 120px; display: flex; align-items: flex-end; } .v6 .pk { flex: 1 1 0; min-width: 0; height: 100%; position: relative; background: none; border: 0; padding: 0; } .v6 .pk + .pk { margin-left: -9%; }
+.v6 .pk svg { position: absolute; left: 0; bottom: 0; width: 100%; overflow: visible; } .v6 .pk .m { fill: color-mix(in srgb, var(--accent) 12%, transparent); stroke: color-mix(in srgb, var(--accent-ink) 45%, transparent); stroke-width: 1.4; vector-effect: non-scaling-stroke; stroke-linejoin: round; } .v6 .pk.done .m { fill: color-mix(in srgb, var(--accent) 42%, transparent); stroke: var(--accent-ink); }
+.v6 .pk i { position: absolute; left: 50%; width: 2px; height: 20px; background: var(--accent-ink); opacity: 0; } .v6 .pk i::after { content: ''; position: absolute; left: 2px; top: 0; border: 5px solid transparent; border-left: 10px solid var(--accent-ink); border-right: 0; } .v6 .pk.done i { opacity: 1; }
+.v6 .cap { display: flex; gap: 14px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--text) 14%, transparent); } .v6 .q { flex: 1 1 0; min-width: 0; font-size: 13px; line-height: 1.4; } .v6 .q > div { display: flex; gap: 7px; align-items: center; margin-bottom: 5px; } .v6 .tx { display: block; }
+/* 7 tickets */
+.v7 .qs { gap: 10px; } .v7 .q { display: flex; min-height: 58px; border-radius: 8px; overflow: hidden; } .v7 .stub { width: 62px; flex: none; display: grid; place-items: center; font-size: 17px; font-weight: 700; border: 0; border-right: 2px dashed color-mix(in srgb, var(--text) 26%, transparent); background: none; color: var(--accent-ink); } .v7 .body { flex: 1; min-width: 0; display: flex; align-items: center; padding: 8px 14px; font-size: 14px; } .v7 .q.done .stub { color: var(--text-on-accent); background: var(--accent); } .v7 .q.done { opacity: .72; }
+/* 8 one at a time */
+.v8 .hero { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 14px; padding: 0 6px; } .v8 .hero .tx { font-size: 26px; line-height: 1.25; font-weight: 600; letter-spacing: -.3px; flex: none; } .v8 .hero .ln { display: flex; align-items: center; gap: 10px; } .v8 .rest { border-top: 1px solid color-mix(in srgb, var(--text) 12%, transparent); padding-top: 6px; } .v8 .rest .q { display: flex; gap: 10px; align-items: center; padding: 6px; font-size: 13px; color: var(--text-secondary); }
+/* 9 header card of To-dos */
+.v9 { margin-bottom: 11px; flex: none; padding: 11px 14px 12px; position: relative; } .v9 .top { display: flex; align-items: center; margin-bottom: 7px; font-weight: 700; font-size: 14px; } .v9 .top .wipe { margin-left: auto; } .v9 .qs { flex-direction: row; gap: 18px; } .v9 .q { flex: 1 1 0; min-width: 0; display: flex; gap: 9px; align-items: flex-start; font-size: 14px; line-height: 1.35; } .v9 .q input { margin-top: 2px; } .v9 .qk { font-size: 12px; padding-top: 1px; } .v9 .add { padding: 0; }
+/* 10 bars that fill */
+.v10 .qs { gap: 8px; } .v10 .q { position: relative; border-radius: 8px; overflow: hidden; } .v10 .q .fill { position: absolute; inset: 0; width: 0; transition: width .35s cubic-bezier(.2,.8,.2,1); border-radius: 0; } .v10 .q.done .fill { width: 100%; } .v10 .q > div:last-child { position: relative; display: flex; align-items: center; gap: 12px; padding: 11px 13px; font-size: 14px; } .v10 .q.done .tx, .v10 .q.done .qk { color: var(--text-on-accent); text-decoration: none; }
+/* 11 columns, three tall cards */
+.v11 .qs { flex-direction: row; gap: 10px; } .v11 .q { flex: 1 1 0; min-width: 0; padding: 14px 12px 12px; display: flex; flex-direction: column; gap: 10px; position: relative; font-size: 14px; line-height: 1.4; max-height: 210px; } .v11 .qk { font-size: 20px; } .v11 .q.done { opacity: .6; } .v11 .add { display: none; }
+/* 12 bare list, no pane */
+.quests.v12 { padding: 4px 6px 0; display: flex; flex-direction: column; } .v12 .top { display: flex; align-items: center; font-size: 13px; font-weight: 650; color: var(--text-secondary); margin-bottom: 8px; } .v12 .top .wipe { margin-left: auto; } .v12 .q { display: flex; gap: 12px; align-items: center; padding: 10px 0; font-size: 16px; } .v12 .qk { font-size: 12px; }
+/* gallery */
+body.gal #mock { top: auto; bottom: 14px; right: auto; left: 50%; transform: translateX(-50%); }
+body.gal { overflow: auto; height: auto; padding: 24px 24px 70px; } body.gal #page { display: none; } #gal { display: grid; grid-template-columns: repeat(3, 500px); gap: 26px 28px; justify-content: center; }
+#gal figcaption { font-size: 14px; font-weight: 600; margin-bottom: 8px; } #gal .slot-g { height: 380px; display: flex; flex-direction: column; } #gal .slot-g > .quests { flex: 1; } #gal .slot-g > .v9 { flex: none; } #gal .v9 .qs { gap: 12px; } #gal .wipe { visibility: visible; }
+@media (prefers-reduced-motion: reduce) { .quests * { transition: none !important; } }
+</style></head><body class="aero">
+
+  <div id="page">
+    <header id="topbar" class="aero-strip">
+      <h1><span class="brand-dot aero-glow-dot"></span>Focus Hub</h1>
+      <span class="date" id="date-label"></span>
+      <span class="spacer"></span>
+      <button id="goto-reading" class="aero-btn glass" type="button">Reading list</button>
+    </header>
+
+    <main id="grid">
+      <section class="area-focus">
+        <div class="focus-track aero-track aero-scene st-idle" id="track-card">
+          <div class="track-head">
+            <div class="head-left">
+              <span class="head-kicker"><span class="aero-led"></span><span id="kicker">Focus session</span></span>
+              <span class="track-time aero-digits" id="sw-time">0:00:00</span>
+            </div>
+            <div class="aero-seg mini aero-strip" id="scope-seg">
+              <button type="button" data-scope="day" class="active">Today</button>
+              <button type="button" data-scope="week">Week</button>
+            </div>
+          </div>
+          <canvas id="track-canvas"></canvas>
+          <div class="track-ctl">
+            <button class="aero-btn track-play" id="play-btn" type="button"></button>
+            <span class="goal-left" id="goal-left"></span>
+          </div>
+        </div>
+
+        <div class="focus-side">
+          <div class="aero-pane-lite aero-sheen pane week-pane">
+            <div class="pane-h aero-pane-head"><h2 class="aero-tick">This week</h2><span class="right wk-total" id="wk-total"></span></div>
+            <div class="week-body">
+              <div class="wk-plot" id="week-bars"></div>
+              <div class="wk-days" id="week-days"></div>
+              <div class="wk-meter aero-field"><div class="aero-vfill" id="wk-meter"></div></div>
+            </div>
+          </div>
+          <div class="aero-pane-lite aero-sheen pane goals-pane" id="goals-pane">
+            <div class="pane-h aero-pane-head"><h2 class="aero-tick">Goals</h2>
+              <span class="right"><button type="button" class="fold-btn" id="goals-fold" aria-expanded="true" aria-controls="goals" aria-label="Fold goals"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></span>
+            </div>
+            <div class="goals-body" id="goals">
+              <div class="goal-row"><label for="goal-daily">Daily</label>
+                <div class="stepper">
+                  <button class="aero-btn glass" type="button" data-goal="dailyMin" data-dir="-1" aria-label="Decrease daily goal">&#8722;</button>
+                  <input class="aero-field" id="goal-daily" readonly>
+                  <button class="aero-btn glass" type="button" data-goal="dailyMin" data-dir="1" aria-label="Increase daily goal">+</button>
+                </div>
+              </div>
+              <div class="goal-row"><label for="goal-weekly">Weekly</label>
+                <div class="stepper">
+                  <div class="aero-seg mini aero-strip" id="goal-days" role="group" aria-label="Weekly goal days">
+                    <button type="button" data-days="5">5 days</button>
+                    <button type="button" data-days="7">7 days</button>
+                  </div>
+                  <input class="aero-field" id="goal-weekly" readonly>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="area-tl aero-pane aero-sheen pane" id="timeline-panel">
+        <div class="pane-h aero-pane-head">
+          <h2 class="aero-tick">Today</h2>
+          <span class="right"><button id="clear-slots-btn" class="aero-btn glass mini clear-btn" type="button">Clear all</button></span>
+        </div>
+        <div class="tl-range range-control aero-rule-b">
+          <span>From</span>
+          <div class="stepper">
+            <button class="aero-btn glass stepper-btn" type="button" data-dir="-1" tabindex="-1" aria-label="Decrease">&#8722;</button>
+            <input class="aero-field" id="timeline-from" type="text" min="0" max="23" step="1" value="0" inputmode="numeric">
+            <button class="aero-btn glass stepper-btn" type="button" data-dir="1" tabindex="-1" aria-label="Increase">+</button>
+          </div>
+          <span>To</span>
+          <div class="stepper">
+            <button class="aero-btn glass stepper-btn" type="button" data-dir="-1" tabindex="-1" aria-label="Decrease">&#8722;</button>
+            <input class="aero-field" id="timeline-to" type="text" min="1" max="24" step="1" value="24" inputmode="numeric">
+            <button class="aero-btn glass stepper-btn" type="button" data-dir="1" tabindex="-1" aria-label="Increase">+</button>
+          </div>
+        </div>
+        <div id="timeline-scroll">
+          <div id="timeline">
+            <div id="hour-axis"></div>
+            <div id="focus-layer"></div>
+            <div id="slot-layer"></div>
+            <div id="now-line" class="aero-now-line"><span class="now-badge aero-badge" id="now-badge"></span></div>
+          </div>
+        </div>
+        <div class="tl-legend aero-rule-t">
+          <span><i class="legend-planned aero-chip"></i>Planned</span>
+          <span><i class="aero-vfill"></i>Focused</span>
+        </div>
+        <div id="divider" title="Drag to resize"></div>
+      </section>
+
+      <section class="area-plan aero-pane aero-sheen pane" id="cards-panel">
+        <div class="pane-h aero-pane-head">
+          <h2 class="aero-tick">Plan</h2><span class="sub" id="plan-sum"></span>
+          <span class="right"><button id="add-card-btn" class="aero-btn glass mini" type="button">+ Card</button></span>
+        </div>
+        <div id="card-deck"></div>
+      </section>
+
+      <section class="area-notes aero-pane aero-sheen pane">
+        <div class="pane-h aero-pane-head"><h2 class="aero-tick">Notes</h2><span class="sub" id="notes-date"></span></div>
+        <div class="note-tabs" id="note-tabs">
+          <button class="aero-btn glass selected" type="button" data-pad="today">Today</button>
+          <button class="aero-btn glass" type="button" data-pad="inbox">Inbox</button>
+          <button class="aero-btn glass" type="button" data-pad="ideas">Ideas</button>
+        </div>
+        <textarea class="notes-area aero-field aero-paper" id="notes" placeholder="Jot down distractions, next steps, ideas…"></textarea>
+        <div class="notes-foot"><span id="notes-count"></span><span id="notes-saved">Saved</span></div>
+      </section>
+    </main>
+  </div>
+  <div id="undo-toast" class="aero-lift" role="status" hidden>
+    <div class="aero-strip"><span id="undo-text"></span><button type="button" class="aero-btn glass" id="undo-btn">Undo</button></div>
+  </div>
+  
+<div id="gal"></div><div id="mock"><div class="aero-seg mini aero-strip"></div></div>
+<script>
+// Seeded chrome stub: the real dashboard.js runs against in-memory storage.
+(function () {
+  const q = new URLSearchParams(location.search);
+  const d0 = new Date(); d0.setHours(0,0,0,0);
+  const p2 = n => String(n).padStart(2,'0');
+  const ds = d0.getFullYear()+'-'+p2(d0.getMonth()+1)+'-'+p2(d0.getDate());
+  const at = (h,m,day=0) => d0.getTime() + day*864e5 + (h*60+m)*6e4;
+  const T = (text,done) => ({ id: crypto.randomUUID(), text, done: !!done });
+  const mem = {
+    selectedTheme: q.get('theme') || 'slate-teal', plannerTimelineRange: { startHour: 8, endHour: 20 },
+    plannerCards: [
+      { id:'c1', name:'Retention model', color:'#42a5f5', tasks:[T('Draft model spec',true),T('Check leakage in features'),T('Baseline with GLM')] },
+      { id:'c3', name:'Reading', color:'#ab47bc', tasks:[T('CUPED paper'),T('Snowflake cost notes',true)] },
+      { id:'c2', name:'Team', color:'#ffca28', tasks:[T('Review dashboard PR'),T('Prepare 1:1 notes')] } ],
+    plannerSlots: [ { id:'s1', date:ds, startMinute:570, endMinute:660, label:'Model spec' }, { id:'s2', date:ds, startMinute:840, endMinute:900, label:'Review' } ],
+    focusLog: [ {start:at(9,30),end:at(10,40)}, {start:at(11,0),end:at(11,35)}, {start:at(10,0,-1),end:at(11,50,-1)} ],
+    focusGoals: { dailyMin: 180, weekDays: 5 },
+    dashboardNotes: { today: 'Ask about the churn window\nCheck partition dates', inbox:'', ideas:'' },
+  };
+  const area = { get: async k => { if (k == null) return {...mem}; if (typeof k === 'string') k=[k]; const o={}; if (Array.isArray(k)) k.forEach(x=>{ if (x in mem) o[x]=mem[x]; }); else for (const x in k) o[x]= x in mem ? mem[x] : k[x]; return structuredClone(o); },
+    set: async o => { const ch={}; for (const k in o) if (JSON.stringify(mem[k])!==JSON.stringify(o[k])) { ch[k]={newValue:structuredClone(o[k])}; mem[k]=structuredClone(o[k]); } if (Object.keys(ch).length) setTimeout(()=>subs.forEach(f=>f(ch,'local'))); }, remove: async k => { [].concat(k).forEach(x=>delete mem[x]); } };
+  const subs = []; const chg = { addListener(f){ subs.push(f); }, removeListener(){} };
+  const ev = { addListener(){}, removeListener(){} };
+  window.chrome = { storage: { local: area, session: area, onChanged: chg }, runtime: { getURL: x=>x, sendMessage: async()=>({}), onMessage: ev }, tabs: { create(){}, query: async()=>[] }, extension: { getViews: ()=>[window] } };
+})();
+</script>
+<script src="../extension/theme-data.js"></script>
+<script src="../extension/track-sprite.js"></script>
+<script src="../extension/dashboard.js"></script>
+<script>
+(function () {
+  const q = new URLSearchParams(location.search), $ = s => document.querySelector(s);
+  const NAMES = ['To-do style card','Card per quest','Big plain type','Lined paper','Trail','Three peaks','Tickets','One at a time','Inside To-dos','Fill-up bars','Three columns','Bare list'];
+  const COL = ['#ef5350','#ff9800','#42a5f5','#66bb6a','#ab47bc'];
+  const PH = ['The one that matters most','Second','Third','One more','One more'];
+  let v = q.get('v') || '2', data;
+  const SETS = { some: [['Finish the retention model spec',1],['Send the A/B readout to the team',0],['Review the dashboard PR',0]], all: [['Finish the retention model spec',1],['Send the A/B readout to the team',1],['Review the dashboard PR',1]], empty: [['',0],['',0],['',0]] };
+  const load = k => { data = SETS[k].map(r => ({ t: r[0], d: !!r[1] })); };
+  load(q.get('s') || 'some');
+  const cls = r => 'q' + (r.d ? ' done' : '');
+  const cb = (i, c='') => `<input type="checkbox" class="${c}" data-c="${i}" ${data[i].d?'checked':''} aria-label="Q${i} done">`;
+  const tx = i => `<span class="tx" contenteditable="plaintext-only" role="textbox" aria-label="Q${i}" data-i="${i}" data-ph="${PH[i]}">${data[i].t.replace(/</g,'&lt;')}</span>`;
+  const k = i => `<span class="qk">Q${i}</span>`;
+  const add = () => data.length < 5 ? '<button type="button" class="add">+ one more</button>' : '';
+  const each = f => data.map(f).join('');
+  const wipe = '<button type="button" class="aero-btn glass mini wipe">Clear</button>';
+  const pane = (n, inner) => `<section class="quests v${n} aero-pane aero-sheen pane"><div class="pane-h aero-pane-head"><h2 class="aero-tick">Daily quests</h2><span class="right">${wipe}</span></div><div class="qs">${inner}</div></section>`;
+  const V = {
+    1: () => pane(1, `<div class="card aero-pane-lite aero-topline" style="--c:var(--accent)"><div class="card-header" style="cursor:default"><span class="color-dot aero-glow-dot"></span><span class="card-name">Next up</span><span class="card-n">${data.filter(r=>r.d).length}/${data.length}</span></div><div class="card-meter aero-meter"><i style="width:${data.filter(r=>r.d).length/data.length*100}%"></i></div>${each((r,i)=>`<div class="${cls(r)}">${cb(i)}${k(i)}${tx(i)}</div>`)}${add()}</div>`),
+    2: () => pane(2, each((r,i)=>`<div class="${cls(r)} aero-pane-lite aero-topline" style="--c:${COL[i]}">${cb(i)}${tx(i)}${k(i)}</div>`)+add()),
+    3: () => pane(3, each((r,i)=>`<div class="${cls(r)}">${k(i)}${tx(i)}${cb(i,'big')}</div>`)+add()),
+    4: () => pane(4, `<div class="sheet aero-field aero-paper">${each((r,i)=>`<div class="${cls(r)}">${k(i)}${tx(i)}${cb(i)}</div>`)}${add()}</div>`),
+    5: () => { const cur = data.findIndex(r=>!r.d); return pane(5, each((r,i)=>`<div class="${cls(r)}">${cb(i)}<div>${k(i)}${tx(i)}</div>${i===cur?'<canvas></canvas>':''}</div>`)+`<div class="end"><svg viewBox="0 0 14 16" fill="currentColor" aria-hidden="true"><path d="M1 0h1.6v16H1zM3 1h10l-3 3.5L13 8H3z"/></svg>${cur<0?'Summit reached':'Summit'}</div>`); },
+    6: () => pane(6, `<div class="range">${each((r,i)=>{ const h=[96,74,58,50,44][i]; return `<button type="button" class="pk ${r.d?'done':''}" data-p="${i}" aria-label="Toggle Q${i}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" style="height:${h*.86}%"><path class="m" d="M0 100 L14 74 L22 68 L33 36 L40 30 L50 0 L58 20 L66 27 L78 60 L86 66 L100 100Z"/></svg><i style="bottom:${h*.86}%"></i></button>`; })}</div><div class="cap">${each((r,i)=>`<div class="${cls(r)}"><div>${cb(i)}${k(i)}</div>${tx(i)}</div>`)}</div>`),
+    7: () => pane(7, each((r,i)=>`<div class="${cls(r)} aero-pane-lite"><button type="button" class="stub" data-p="${i}" aria-label="Toggle Q${i}">${r.d?'✓':'Q'+i}</button><div class="body">${tx(i)}</div></div>`)+add()),
+    8: () => { let c = data.findIndex(r=>!r.d); const none=c<0; return pane(8, `<div class="hero">${none?'<span class="tx" style="cursor:default">All done. See you tomorrow.</span>':`<div class="ln">${k(c)}</div>${tx(c)}<div class="ln">${cb(c,'big')}<span style="color:var(--text-muted);font-size:13px">Done</span></div>`}</div><div class="rest">${each((r,i)=>i===c?'':`<div class="${cls(r)}">${cb(i)}${k(i)}${tx(i)}</div>`)}</div>`); },
+    9: () => `<div class="quests v9 aero-pane-lite aero-topline" style="--c:var(--accent)"><div class="top">Daily quests${wipe}</div><div class="qs">${each((r,i)=>`<div class="${cls(r)}">${cb(i)}${k(i)}${tx(i)}</div>`)}</div></div>`,
+    10: () => pane(10, each((r,i)=>`<div class="${cls(r)} aero-field"><div class="fill aero-vfill"></div><div>${k(i)}${tx(i)}${cb(i)}</div></div>`)+add()),
+    11: () => pane(11, each((r,i)=>`<div class="${cls(r)} aero-pane-lite aero-topline" style="--c:${COL[i]}">${k(i)}${tx(i)}${cb(i,'big')}</div>`)),
+    12: () => `<section class="quests v12"><div class="top">Daily quests${wipe}</div>${each((r,i)=>`<div class="${cls(r)}">${cb(i,'big')}${tx(i)}${k(i)}</div>`)}${add()}</section>`,
+  };
+  function node(n) { const t=document.createElement('template'); t.innerHTML=V[n]().trim(); const x=t.content.firstChild; x.classList.toggle('all', data.every(r=>r.d)); return x; }
+  function hiker(root) { root.querySelectorAll('.v5 canvas').forEach(c=>{ const css=getComputedStyle(c), d=devicePixelRatio||1; c.width=44*d; c.height=36*d; const x=c.getContext('2d'); x.scale(d*1.9,d*1.9); x.translate(11.5,17.5); drawTrackHiker(x,-.15,.9,css.getPropertyValue('--text').trim(),css.getPropertyValue('--accent-ink').trim(),.75); }); }
+  function render(focus) {
+    const gal = v === 'all';
+    document.body.classList.toggle('gal', gal); document.body.dataset.v = v;
+    document.querySelectorAll('.quests').forEach(x=>x.remove()); $('#gal').innerHTML='';
+    if (gal) Object.keys(V).forEach(n=>{ const f=document.createElement('figure'); f.innerHTML=`<figcaption>${n}. ${NAMES[n-1]}</figcaption><div class="slot-g"></div>`; f.lastChild.append(node(n)); $('#gal').append(f); });
+    else if (v === '9') $('#card-deck').before(node(9));
+    else $('#grid').append(node(v));
+    hiker(document);
+    document.querySelectorAll('#mock button').forEach(b=>b.classList.toggle('active', b.dataset.v===v));
+    window.dispatchEvent(new Event('resize'));
+    if (focus != null) document.querySelector(`.tx[data-i="${focus}"]`)?.focus();
+  }
+  document.addEventListener('input', e=>{ if (e.target.dataset.i) data[e.target.dataset.i].t = e.target.textContent; });
+  document.addEventListener('change', e=>{ if (e.target.dataset.c) { data[e.target.dataset.c].d = e.target.checked; render(); } });
+  document.addEventListener('keydown', e=>{ if (e.target.classList.contains('tx') && e.key==='Enter') { e.preventDefault(); const n=+e.target.dataset.i+1; n<data.length ? document.querySelector(`.tx[data-i="${n}"]`).focus() : e.target.blur(); } });
+  document.addEventListener('click', e=>{ const t=e.target.closest('button'); if (!t) return;
+    if (t.classList.contains('add')) { data.push({t:'',d:false}); render(data.length-1); }
+    else if (t.classList.contains('wipe')) { load('empty'); render(0); }
+    else if (t.dataset.p) { data[t.dataset.p].d = !data[t.dataset.p].d; render(); }
+    else if (t.closest('#mock')) { v = t.dataset.v; render(); } });
+  // Drag a quest onto the timeline: same rules as a to-do (5 px threshold, 15 min snap, 30 min slot, quest stays in the list).
+  const SNAP = 15, LEN = 30, tl = $('#timeline'); let drag = null;
+  const range = () => ['from','to'].map(x => +$('#timeline-'+x).value * 60);
+  const over = e => { const b = $('#timeline-scroll').getBoundingClientRect(); return e.clientX>=b.left && e.clientX<=b.right && e.clientY>=b.top && e.clientY<=b.bottom; };
+  function minute(y) { const [a,b]=range(), rc=tl.getBoundingClientRect(); return Math.max(a, Math.min(b-LEN, Math.round((a+(y-rc.top)/rc.height*(b-a))/SNAP)*SNAP)); }
+  function endDrag() { if (!drag) return; drag.ghost?.remove(); drag.prev?.remove(); drag.el.classList.remove('lifted'); tl.classList.remove('drop-target'); document.body.classList.remove('qdrag'); drag = null; }
+  document.addEventListener('pointerdown', e => { const el = e.target.closest('.v2 .q'); if (!el || e.button || e.target.matches('input') || e.target === document.activeElement) return; const i = +el.querySelector('.tx').dataset.i; if (data[i].t.trim()) drag = { el, i, x:e.clientX, y:e.clientY }; });
+  window.addEventListener('pointermove', e => { if (!drag) return;
+    if (!drag.ghost) { if (Math.hypot(e.clientX-drag.x, e.clientY-drag.y) < 5) return; const rc=drag.el.getBoundingClientRect(); drag.dx=drag.x-rc.left; drag.dy=drag.y-rc.top; const g=drag.el.cloneNode(true); g.className='q-ghost aero-pane-lite aero-topline aero-lift'; g.style.cssText=`--c:${COL[drag.i]};width:240px;padding:9px 12px;font-size:13px`; g.textContent=data[drag.i].t; document.body.append(g); drag.ghost=g; drag.el.classList.add('lifted'); document.body.classList.add('qdrag'); }
+    document.activeElement.blur?.(); getSelection().removeAllRanges(); drag.ghost.style.left=(e.clientX-20)+'px'; drag.ghost.style.top=(e.clientY+8)+'px';
+    const on=over(e); tl.classList.toggle('drop-target', on); drag.prev?.remove(); drag.prev=null; drag.min=null;
+    if (on) { const [a,b]=range(), h=tl.clientHeight/(b-a), p=document.createElement('div'); drag.min=minute(e.clientY); p.className='slot-preview'; p.style.top=(drag.min-a)*h+'px'; p.style.height=LEN*h+'px'; $('#slot-layer').append(p); drag.prev=p; } });
+  window.addEventListener('pointerup', async () => { if (!drag) return; const { min, i, ghost } = drag; endDrag(); if (!ghost) return;
+    window.addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); }, { capture:true, once:true }); setTimeout(()=>window.dispatchEvent(new Event('click')));
+    if (min == null) return; const n=new Date(), date=n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')+'-'+String(n.getDate()).padStart(2,'0');
+    const { plannerSlots } = await chrome.storage.local.get('plannerSlots');
+    chrome.storage.local.set({ plannerSlots: plannerSlots.concat([{ id:crypto.randomUUID(), date, startMinute:min, endMinute:min+LEN, label:data[i].t }]) }); });
+  window.addEventListener('pointercancel', endDrag);
+  $('#cards-panel h2').textContent = 'To-dos';
+  $('#mock .aero-seg').innerHTML = '<button data-v="all">All</button>' + Object.keys(V).map(n=>`<button data-v="${n}" title="${NAMES[n-1]}">${n}</button>`).join('');
+  setTimeout(()=>render(), 300);
+})();
+</script></body></html>

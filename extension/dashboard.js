@@ -17,14 +17,19 @@
     seen: 'focusStopwatchSeen',
     log: 'focusLog',
     goals: 'focusGoals',
-    notes: 'dashboardNotes',
+    quests: 'dailyQuests',
     goalsFolded: 'dashboardGoalsFolded',
+    listMode: 'listMode',
+    blocklist: 'blocklistSites',
+    whitelist: 'whitelistSites',
   };
 
-  const stored = await chrome.storage.local.get(Object.values(K));
+  const [stored, { focusSessionRun }] = await Promise.all([
+    chrome.storage.local.get(Object.values(K)), chrome.storage.session.get('focusSessionRun')
+  ]);
 
   // ==================== Planner persistence (cross-tab contract) ====================
-  // plannerCards / plannerSlots are whole arrays, last writer wins. A tab adopts every remote
+  // plannerCards / plannerSlots / dailyQuests are whole arrays, last writer wins. A tab adopts every remote
   // write into its model at once (see the onChanged listener); only the re-render waits for an
   // open edit or drag to end, and in-progress operations resolve their targets by id.
   // outbox[key] holds, in write order, the JSON of this tab's writes whose echo has not arrived.
@@ -35,8 +40,8 @@
     return Object.keys(x).sort().reduce(function (o, key) { o[key] = x[key]; return o; }, {});
   });
 
-  const outbox = { [K.cards]: [], [K.slots]: [] };
-  const lastStored = { [K.cards]: canon(stored[K.cards]), [K.slots]: canon(stored[K.slots]) };
+  const outbox = { [K.cards]: [], [K.slots]: [], [K.quests]: [] };
+  const lastStored = { [K.cards]: canon(stored[K.cards]), [K.slots]: canon(stored[K.slots]), [K.quests]: canon(stored[K.quests]) };
 
   function persist(key, value) {
     const json = canon(value);
@@ -90,7 +95,7 @@
   const cardDeck = $('card-deck');
   const divider = $('divider');
   const planPanel = $('cards-panel');
-  const notesPanel = gridEl.querySelector('.area-notes');
+  const questsPanel = $('quests-panel');
   const MIN_W = 180;
   const MAX_W = 700;
   const PLAN_MIN_W = 260;
@@ -101,11 +106,11 @@
     gridEl.style.setProperty('--tl-w', px + 'px');
   }
 
-  // Widest timeline that still leaves the Plan pane PLAN_MIN_W layout px. The fr columns split
+  // Widest timeline that still leaves the To-dos pane PLAN_MIN_W layout px. The fr columns split
   // their space at a fixed ratio, so the measured plan share scales to the required total.
   function maxTimelineWidth() {
     const w = (el) => el.getBoundingClientRect().width / zoom;
-    const tl = w(timelinePanel), plan = w(planPanel), fr = plan + w(notesPanel);
+    const tl = w(timelinePanel), plan = w(planPanel), fr = plan + w(questsPanel);
     if (!plan) return MIN_W;
     return Math.max(MIN_W, Math.min(MAX_W, Math.floor(tl + fr - PLAN_MIN_W * fr / plan)));
   }
@@ -157,6 +162,7 @@
     pageEl.style.zoom = zoom;
     pageEl.style.width = 'calc(100vw / ' + zoom + ')';
     pageEl.style.height = 'calc(100vh / ' + zoom + ')';
+    $('undo-toast').style.zoom = zoom;
     reanchorScrolls();
     chrome.storage.local.set({ [K.zoom]: zoom });
   }
@@ -177,7 +183,57 @@
     applyZoom(zoom * Math.pow(1.0015, -e.deltaY));
   }, { passive: false });
 
-  // ==================== Plan cards ====================
+  // ==================== Undo for deletes ====================
+  // One pending undo; the next delete replaces it. Restores go by id into the current model, so a
+  // change another tab made in the meantime stays.
+
+  const UNDO_MS = 8000;
+  const undoToast = $('undo-toast');
+  let undoRestore = null;
+  let undoTimer = null;
+
+  function hideUndo() {
+    clearTimeout(undoTimer);
+    undoToast.hidden = true;
+    undoRestore = null;
+  }
+
+  function offerUndo(text, restore) {
+    hideUndo();
+    $('undo-text').textContent = text;
+    undoRestore = restore;
+    $('undo-btn').hidden = !restore;
+    undoToast.hidden = false;
+    undoTimer = setTimeout(hideUndo, UNDO_MS);
+  }
+
+  $('undo-btn').addEventListener('click', function () {
+    const restore = undoRestore;
+    hideUndo();
+    if (restore) restore();
+  });
+
+  // Removes matching items from list in place; returns them with the ids that followed each one.
+  function takeItems(list, match) {
+    const ids = list.map(function (x) { return x.id; });
+    const taken = [];
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (match(list[i])) taken.push({ item: list.splice(i, 1)[0], followers: ids.slice(i + 1) });
+    }
+    return taken;
+  }
+
+  // Puts items back before the nearest follower that still exists, else at the end.
+  function putBack(list, taken) {
+    taken.forEach(function (t) {
+      if (list.some(function (x) { return x.id === t.item.id; })) return;
+      const at = t.followers.map(function (id) { return list.findIndex(function (x) { return x.id === id; }); })
+        .find(function (i) { return i !== -1; });
+      list.splice(at === undefined ? list.length : at, 0, t.item);
+    });
+  }
+
+  // ==================== To-do cards ====================
   // card: { id, name, color, tasks: [{ id, text, done }] }
 
   const CARD_COLORS = ['#ef5350', '#ff9800', '#ffca28', '#66bb6a', '#4db6ac', '#42a5f5', '#ab47bc', '#ec407a'];
@@ -381,13 +437,14 @@
     }
   }
 
-  // Inline textarea editor shared by card names, task text and slot labels.
+  // Inline textarea editor shared by card names, task text, quests and slot labels.
   function inlineEdit(targetEl, className, value, onCommit, opts) {
     const input = document.createElement('textarea');
     input.className = className + ' aero-field';
     input.rows = 1;
     input.wrap = 'soft';
     if (opts && opts.maxLength) input.maxLength = opts.maxLength;
+    if (opts && opts.placeholder) input.placeholder = opts.placeholder;
     input.value = value;
     targetEl.replaceWith(input);
     autoFit(input)();
@@ -407,6 +464,7 @@
       ev.stopPropagation();
       ev.preventDefault();
       commit(ev.key === 'Enter');
+      if (ev.key === 'Enter' && opts && opts.onEnter) opts.onEnter();
     });
     input.addEventListener('blur', function () { commit(true); });
   }
@@ -461,16 +519,28 @@
       cardEl.style.setProperty('--c', card.color);
       saveCards();
     } else if (cls.contains('card-delete')) {
-      cards = cards.filter(function (c) { return c.id !== card.id; });
+      const taken = takeItems(cards, function (c) { return c.id === card.id; });
       saveCards();
       renderCards();
+      offerUndo('Deleted card “' + card.name + '”', function () {
+        putBack(cards, taken);
+        saveCards();
+        renderCards();
+      });
     } else if (cls.contains('card-name')) {
       beginRename(cardEl, card);
     } else if (cls.contains('task-delete')) {
       const taskRow = e.target.closest('.task');
-      card.tasks = (card.tasks || []).filter(function (t) { return t.id !== taskRow.dataset.id; });
+      const taken = takeItems(card.tasks, function (t) { return t.id === taskRow.dataset.id; });
       saveCards();
       renderCards();
+      if (taken.length) offerUndo('Deleted task “' + taken[0].item.text + '”', function () {
+        const c = findCard(card.id);
+        if (!c) { offerUndo('That card no longer exists', null); return; }
+        putBack(c.tasks, taken);
+        saveCards();
+        renderCards();
+      });
     } else if (cls.contains('task-text')) {
       const taskRow = e.target.closest('.task');
       const task = findTask(card, taskRow.dataset.id);
@@ -500,6 +570,181 @@
     const cardEl = e.target.closest('.card');
     const card = cardEl && findCard(cardEl.dataset.id);
     if (card) addTask(card, e.target);
+  });
+
+  // ==================== Daily quests ====================
+  // quest: { id, text, done }. One disposable list: QUEST_MIN rows are always there, blank or not;
+  // rows past them exist only while they have text or are being typed in.
+
+  const QUEST_MIN = 3;
+  const QUEST_ROWS = [
+    { color: '#ef5350', hint: 'The one that matters most' },
+    { color: '#ff9800', hint: 'Second' },
+    { color: '#42a5f5', hint: 'Third' },
+    { color: '#66bb6a', hint: 'One more' },
+    { color: '#ab47bc', hint: 'One more' },
+  ];
+  const questList = $('quest-list');
+  const addQuestBtn = $('add-quest-btn');
+  const clearQuestsBtn = $('clear-quests-btn');
+
+  const blankQuest = () => ({ id: crypto.randomUUID(), text: '', done: false });
+
+  function tidyQuests(list) {
+    const out = list.slice(0, QUEST_ROWS.length).filter(function (q, i) { return i < QUEST_MIN || q.text; });
+    while (out.length < QUEST_MIN) out.push(blankQuest());
+    return out;
+  }
+
+  function parseQuests(v) {
+    return tidyQuests((Array.isArray(v) ? v : []).filter(function (q) {
+      return q && typeof q.id === 'string' && typeof q.text === 'string';
+    }).map(function (q) { return { id: q.id, text: q.text, done: !!q.done && !!q.text }; }));
+  }
+
+  let quests = parseQuests(stored[K.quests]);
+  let questsStale = false;
+  let pointerHeld = false;
+
+  const findQuest = (id) => quests.find(function (q) { return q.id === id; });
+  const questRow = (id) => questList.querySelector('.quest[data-id="' + id + '"]');
+
+  function saveQuests() {
+    quests = tidyQuests(quests);
+    persist(K.quests, quests);
+  }
+
+  function createQuestElement(quest, i) {
+    const row = document.createElement('div');
+    row.className = 'quest aero-pane-lite aero-topline';
+    row.dataset.id = quest.id;
+    row.style.setProperty('--c', QUEST_ROWS[i].color);
+
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.className = 'quest-check';
+    cb.setAttribute('aria-label', 'Q' + i + ' done');
+    row.appendChild(cb);
+
+    const text = document.createElement('span');
+    text.className = 'quest-text';
+    text.dataset.hint = QUEST_ROWS[i].hint;
+    text.tabIndex = 0;
+    text.setAttribute('role', 'button');
+    row.appendChild(text);
+
+    const n = document.createElement('span');
+    n.className = 'quest-n';
+    n.textContent = 'Q' + i;
+    row.appendChild(n);
+    return row;
+  }
+
+  function renderQuests() {
+    questsStale = false;
+    questList.replaceChildren(...quests.map(createQuestElement));
+    syncQuests();
+  }
+
+  // Writes the model into the existing rows, so a commit never replaces an element mid-click.
+  function syncQuests() {
+    quests.forEach(function (q, i) {
+      const row = questRow(q.id);
+      if (!row) return;
+      const text = row.querySelector('.quest-text');
+      if (text) {
+        text.textContent = q.text;
+        text.setAttribute('aria-label', 'Edit Q' + i + ': ' + (q.text || 'empty'));
+      }
+      const cb = row.querySelector('.quest-check');
+      cb.checked = q.done;
+      cb.disabled = !q.text;
+      row.classList.toggle('done', q.done);
+      row.classList.toggle('blank', !q.text);
+    });
+    if (questList.children.length !== quests.length) questsStale = true;
+    const filled = quests.filter(function (q) { return q.text; });
+    questsPanel.classList.toggle('all-done', filled.length > 0 && filled.every(function (q) { return q.done; }));
+    clearQuestsBtn.hidden = !filled.length;
+    addQuestBtn.hidden = quests.length >= QUEST_ROWS.length;
+  }
+
+  function setQuestText(id, text) {
+    let q = findQuest(id);
+    if (!q && text) {
+      // Another tab dropped this row while it was being typed in: keep the text if there is room.
+      q = quests.find(function (x) { return !x.text; });
+      if (!q && quests.length < QUEST_ROWS.length) quests.push(q = blankQuest());
+      questsStale = true;
+    }
+    if (!q || q.text === text) return;
+    q.text = text;
+    if (!text) q.done = false;
+    saveQuests();
+  }
+
+  function beginQuestEdit(id) {
+    const q = findQuest(id);
+    const textEl = q && questRow(id) && questRow(id).querySelector('.quest-text');
+    if (!textEl) return;
+    inlineEdit(textEl, 'quest-input', q.text, function (save, val) {
+      if (save) setQuestText(id, val.replace(/\s+/g, ' '));
+      quests = tidyQuests(quests);
+      syncQuests();
+    }, {
+      placeholder: textEl.dataset.hint,
+      onEnter: function () {
+        const i = quests.findIndex(function (x) { return x.id === id; });
+        if (questsStale) renderQuests();
+        if (i !== -1 && quests[i + 1]) beginQuestEdit(quests[i + 1].id);
+      },
+    });
+  }
+
+  addQuestBtn.addEventListener('click', function () {
+    quests = tidyQuests(quests);
+    if (quests.length < QUEST_ROWS.length) quests.push(blankQuest());
+    renderQuests();
+    beginQuestEdit(quests[quests.length - 1].id);
+  });
+
+  clearQuestsBtn.addEventListener('click', function () {
+    const before = quests.map(function (q) { return Object.assign({}, q); });
+    quests = before.slice(0, QUEST_MIN).map(function (q) { return { id: q.id, text: '', done: false }; });
+    saveQuests();
+    renderQuests();
+    beginQuestEdit(quests[0].id);
+    offerUndo('Cleared daily quests', function () {
+      // Anything typed since the clear stays and takes precedence over the old text.
+      const old = before.map(function (q) { const now = findQuest(q.id); return now && now.text ? now : q; });
+      const added = quests.filter(function (q) { return q.text && !old.some(function (o) { return o.id === q.id; }); });
+      quests = old.slice(0, QUEST_MIN).concat(added, old.slice(QUEST_MIN));
+      saveQuests();
+      renderQuests();
+    });
+  });
+
+  questList.addEventListener('click', function (e) {
+    if (Date.now() < suppressClickUntil) return;
+    if (e.target.closest('.quest-text')) beginQuestEdit(e.target.closest('.quest').dataset.id);
+  });
+
+  questList.addEventListener('keydown', function (e) {
+    if (!e.target.classList.contains('quest-text') || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    beginQuestEdit(e.target.closest('.quest').dataset.id);
+  });
+
+  questList.addEventListener('change', function (e) {
+    const q = e.target.classList.contains('quest-check') && findQuest(e.target.closest('.quest').dataset.id);
+    if (!q) return;
+    q.done = e.target.checked;
+    saveQuests();
+    syncQuests();
+  });
+
+  ['pointerdown', 'pointerup', 'pointercancel'].forEach(function (type) {
+    window.addEventListener(type, function () { pointerHeld = type === 'pointerdown'; }, true);
   });
 
   // ==================== Timeline slots ====================
@@ -891,6 +1136,19 @@
     if (slot) beginSlotRename(slot, slotEl);
   });
 
+  function deleteSlots(match) {
+    const taken = takeItems(slots, match);
+    saveSlots();
+    renderTimeline();
+    if (!taken.length) return;
+    const name = taken[0].item.label || 'slot';
+    offerUndo(taken.length > 1 ? 'Deleted ' + taken.length + ' slots' : 'Deleted “' + name + '”', function () {
+      putBack(slots, taken);
+      saveSlots();
+      renderTimeline();
+    });
+  }
+
   // Planner behavior kept as-is: Delete, Backspace and Escape all remove the selected slot.
   document.addEventListener('keydown', function (e) {
     if (isTyping(e.target)) return;
@@ -898,10 +1156,9 @@
     if (e.key !== 'Escape' && !isDelete) return;
     if (isDelete) e.preventDefault();
     if (!selectedSlotId) return;
-    slots = slots.filter(function (s) { return s.id !== selectedSlotId; });
+    const id = selectedSlotId;
     selectedSlotId = null;
-    saveSlots();
-    renderTimeline();
+    deleteSlots(function (s) { return s.id === id; });
   });
 
   function applyRange() {
@@ -938,12 +1195,10 @@
   clearSlotsBtn.addEventListener('click', function () {
     const t = todayStr();
     if (slots.some(function (s) { return s.date === t && s.id === selectedSlotId; })) selectedSlotId = null;
-    slots = slots.filter(function (s) { return s.date !== t; });
-    saveSlots();
-    renderTimeline();
+    deleteSlots(function (s) { return s.date === t; });
   });
 
-  // ==================== Drag & drop (cards, tasks, task -> timeline) ====================
+  // ==================== Drag & drop (cards, tasks, task or quest -> timeline) ====================
 
   const DRAG_THRESHOLD = 5;
   let dragState = null;
@@ -975,6 +1230,17 @@
     };
   });
 
+  questList.addEventListener('pointerdown', function (e) {
+    if (e.button !== 0 || e.target.closest('.quest-check, .quest-input')) return;
+    const row = e.target.closest('.quest');
+    const q = row && findQuest(row.dataset.id);
+    if (!q || !q.text) return;
+    dragState = {
+      source: 'quest', id: q.id, label: q.text,
+      startX: e.clientX, startY: e.clientY, grabY: e.clientY - row.getBoundingClientRect().top, dragging: false
+    };
+  });
+
   window.addEventListener('pointermove', function (e) {
     if (!dragState) return;
     if (dragState.dragging) { moveDrag(e); return; }
@@ -995,9 +1261,11 @@
   });
 
   function beginDrag(e) {
-    const originEl = dragState.source === 'task'
-      ? cardDeck.querySelector('.card[data-id="' + dragState.cardId + '"] .task[data-id="' + dragState.taskId + '"]')
-      : cardDeck.querySelector('.card[data-id="' + dragState.id + '"]');
+    const originEl = {
+      task: () => cardDeck.querySelector('.card[data-id="' + dragState.cardId + '"] .task[data-id="' + dragState.taskId + '"]'),
+      card: () => cardDeck.querySelector('.card[data-id="' + dragState.id + '"]'),
+      quest: () => questRow(dragState.id),
+    }[dragState.source]();
     if (!originEl) { dragState = null; return; }
     dragState.dragging = true;
     dragState.originEl = originEl;
@@ -1034,6 +1302,7 @@
     }
     hideDropPreview();
     dragState.target = null;
+    if (dragState.source === 'quest') return; // the timeline is its only target
 
     if (dragState.source === 'task') {
       const taskRow = el && el.closest('.task');
@@ -1094,7 +1363,7 @@
 
   function commitTimelineDrop() {
     const start = dropStartMinute();
-    const slot = { id: crypto.randomUUID(), date: todayStr(), startMinute: start, endMinute: start + SLOT_CLICK_DURATION, label: dragState.label || '' };
+    const slot = { id: crypto.randomUUID(), date: todayStr(), startMinute: start, endMinute: Math.min(DAY_MINUTES, start + SLOT_CLICK_DURATION), label: dragState.label || '' };
     selectedSlotId = slot.id;
     slots.push(slot);
     saveSlots();
@@ -1156,19 +1425,18 @@
   }
 
   // ==================== Focus stopwatch ====================
-  // focusStopwatch: { phase:'idle' } | { phase:'running', since, sessionMs } | { phase:'paused', sessionMs }
+  // focusStopwatch: { phase:'idle' } | { phase:'running', since }. No pause: a session is one undistracted run.
   // focusLog: [{ start, end }] closed segments (epoch ms). Totals are always derived, never stored.
   // focusStopwatchSeen: last epoch ms a dashboard tab was open while running (minute tick + pagehide).
 
   const IDLE = { phase: 'idle' };
-  const LOG_RETENTION_MS = 60 * DAY_MS;
+  const RELOAD_MAX_MS = 5000; // a longer gap is a crash or a discarded tab, not a reload
   const GOAL_LIMITS = {
     dailyMin: { step: 30, min: 30, max: 12 * 60, def: 120 },
   };
 
   function parseStopwatch(v) {
-    if (v && v.phase === 'running' && Number.isFinite(v.since) && Number.isFinite(v.sessionMs)) return { phase: 'running', since: v.since, sessionMs: v.sessionMs };
-    if (v && v.phase === 'paused' && Number.isFinite(v.sessionMs)) return { phase: 'paused', sessionMs: v.sessionMs };
+    if (v && v.phase === 'running' && Number.isFinite(v.since)) return { phase: 'running', since: v.since };
     return IDLE;
   }
   function parseLog(v) {
@@ -1195,15 +1463,10 @@
   // Each transition returns [nextState, closedSegment | null]. Missing entry = command not valid in that phase.
   const SW = {
     idle: {
-      start: function (s, now) { return [{ phase: 'running', since: now, sessionMs: 0 }, null]; },
+      start: function (s, now) { return [{ phase: 'running', since: now }, null]; },
     },
     running: {
-      pause: function (s, now) { return [{ phase: 'paused', sessionMs: s.sessionMs + now - s.since }, { start: s.since, end: now }]; },
       stop: function (s, now) { return [IDLE, { start: s.since, end: now }]; },
-    },
-    paused: {
-      resume: function (s, now) { return [{ phase: 'running', since: now, sessionMs: s.sessionMs }, null]; },
-      stop: function () { return [IDLE, null]; },
     },
   };
 
@@ -1212,10 +1475,11 @@
     if (!transition) return;
     const result = transition(sw, now);
     sw = result[0];
+    if (sw.phase === 'running') chrome.storage.session.set({ focusSessionRun: sw.since });
     const patch = { [K.stopwatch]: sw };
     const closed = result[1];
     if (closed && closed.end > closed.start) {
-      log = log.concat([closed]).filter(function (s) { return s.end >= now - LOG_RETENTION_MS; });
+      log = log.concat([closed]);
       patch[K.log] = log;
     }
     chrome.storage.local.set(patch);
@@ -1223,7 +1487,7 @@
     syncTicker();
   }
 
-  const sessionMs = () => sw.phase === 'running' ? sw.sessionMs + Date.now() - sw.since : (sw.sessionMs || 0);
+  const sessionMs = () => sw.phase === 'running' ? Date.now() - sw.since : 0;
 
   function focusedIn(from, to) {
     let ms = 0;
@@ -1448,16 +1712,14 @@
 
   const ICON = {
     play: '<svg viewBox="0 0 10 10"><path d="M1.5 0.8v8.4L9 5z" fill="currentColor"/></svg>',
-    pause: '<svg viewBox="0 0 10 10"><rect x="1.2" y="0.8" width="2.8" height="8.4" rx="0.6" fill="currentColor"/><rect x="6" y="0.8" width="2.8" height="8.4" rx="0.6" fill="currentColor"/></svg>',
+    stop: '<svg viewBox="0 0 10 10"><rect width="10" height="10" rx="1.5" fill="currentColor"/></svg>',
     flag: '<svg viewBox="0 0 11 13"><path d="M1 12.5V1" stroke="currentColor" stroke-width="1.3"/><path d="M1.6 1h8.4l-2 3 2 3H1.6z" fill="currentColor"/></svg>',
   };
   const PHASE_UI = {
     idle: { icon: 'play', label: 'Start focus', cmd: 'start', kicker: 'Focus session · not started' },
-    running: { icon: 'pause', label: 'Pause', cmd: 'pause', kicker: 'Focus session · in progress' },
-    paused: { icon: 'play', label: 'Resume', cmd: 'resume', kicker: 'Focus session · paused' },
+    running: { icon: 'stop', label: 'Stop', cmd: 'stop', kicker: 'Focus session · in progress' },
   };
   const playBtn = $('play-btn');
-  const stopBtn = $('stop-btn');
   const goalLeft = $('goal-left');
   let renderedPhase = null;
 
@@ -1473,15 +1735,24 @@
       : ICON.flag + '<b>' + fmtHM(goal - have) + '</b> to go';
     if (renderedPhase !== sw.phase) {
       const ui = PHASE_UI[sw.phase];
-      trackCard.classList.remove('st-idle', 'st-running', 'st-paused');
+      trackCard.classList.remove('st-idle', 'st-running');
       trackCard.classList.add('st-' + sw.phase);
       $('kicker').textContent = ui.kicker;
       playBtn.innerHTML = ICON[ui.icon] + ui.label;
       playBtn.dataset.cmd = ui.cmd;
-      stopBtn.disabled = sw.phase === 'idle';
       renderedPhase = sw.phase;
     }
     drawTrack(Math.min(1, have / goal), done);
+  }
+
+  // Says what the service worker blocks while the session runs; an empty list blocks nothing.
+  const siteLists = { [K.listMode]: stored[K.listMode], [K.blocklist]: stored[K.blocklist], [K.whitelist]: stored[K.whitelist] };
+
+  function renderSessionBlock() {
+    const whitelist = siteLists[K.listMode] === 'whitelist';
+    const n = (siteLists[whitelist ? K.whitelist : K.blocklist] || []).filter(function (s) { return typeof s === 'string' || (s && s.enabled); }).length;
+    const sites = n + (n === 1 ? ' site' : ' sites');
+    $('session-block').textContent = !n ? '' : whitelist ? '· only ' + sites + ' open' : '· ' + sites + ' blocked';
   }
 
   function renderWeek() {
@@ -1579,7 +1850,6 @@
   }
 
   playBtn.addEventListener('click', function () { dispatch(playBtn.dataset.cmd); });
-  stopBtn.addEventListener('click', function () { dispatch('stop'); });
 
   $('goals').addEventListener('click', function (e) {
     const btn = e.target.closest('[data-goal], [data-days]');
@@ -1617,64 +1887,6 @@
     renderTrack();
   });
 
-  // ==================== Notes ====================
-  // dashboardNotes: { today, inbox, ideas } — one persistent pad per tab.
-
-  const NOTE_PADS = ['today', 'inbox', 'ideas'];
-  const notesEl = $('notes');
-  const notesSaved = $('notes-saved');
-  let notes = parseNotes(stored[K.notes]);
-  let pad = 'today';
-  let noteTimer = null;
-
-  function parseNotes(v) {
-    const out = {};
-    NOTE_PADS.forEach(function (p) { out[p] = v && typeof v[p] === 'string' ? v[p] : ''; });
-    return out;
-  }
-
-  function renderNoteMeta() {
-    const n = notesEl.value.split(/\n/).filter(Boolean).length;
-    $('notes-count').textContent = n + (n === 1 ? ' line' : ' lines');
-  }
-
-  function saveNotes() {
-    clearTimeout(noteTimer);
-    noteTimer = null;
-    chrome.storage.local.set({ [K.notes]: notes });
-    notesSaved.textContent = 'Saved';
-  }
-
-  function flushNotes() {
-    if (noteTimer) saveNotes();
-  }
-
-  function showPad(p) {
-    pad = p;
-    notesEl.value = notes[pad];
-    document.querySelectorAll('#note-tabs [data-pad]').forEach(function (b) { b.classList.toggle('selected', b.dataset.pad === pad); });
-    renderNoteMeta();
-  }
-
-  notesEl.addEventListener('input', function () {
-    notes[pad] = notesEl.value;
-    notesSaved.textContent = 'Saving…';
-    renderNoteMeta();
-    clearTimeout(noteTimer);
-    noteTimer = setTimeout(saveNotes, 400);
-  });
-
-  $('note-tabs').addEventListener('click', function (e) {
-    const btn = e.target.closest('[data-pad]');
-    if (!btn) return;
-    flushNotes();
-    showPad(btn.dataset.pad);
-  });
-
-  document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'hidden') flushNotes();
-  });
-
   // ==================== Cross-tab sync ====================
 
   const editingIn = (root) => root.contains(document.activeElement) && isTyping(document.activeElement);
@@ -1684,6 +1896,7 @@
   function renderStale() {
     setTimeout(function () {
       if (cardsStale && !dragState && !editingIn(cardDeck)) renderCards();
+      if (questsStale && !dragState && !pointerHeld && !questList.querySelector('.quest-input')) renderQuests();
       if (slotsStale && !dragState && !slotDraw && !slotMove && !slotResize && !editingIn(timelineEl)) renderTimeline();
     });
   }
@@ -1697,17 +1910,12 @@
     if (changes[K.goals]) { goals = parseGoals(changes[K.goals].newValue); focusChanged = true; }
     if (focusChanged) { renderFocus(); syncTicker(); }
 
+    const listKeys = Object.keys(siteLists).filter(function (k) { return changes[k]; });
+    listKeys.forEach(function (k) { siteLists[k] = changes[k].newValue; });
+    if (listKeys.length) renderSessionBlock();
+
     if (changes[K.theme]) { applyTheme(changes[K.theme].newValue); renderTrack(); }
     if (changes[K.goalsFolded]) applyGoalsFold(changes[K.goalsFolded].newValue === true);
-
-    if (changes[K.notes]) {
-      const incoming = parseNotes(changes[K.notes].newValue);
-      NOTE_PADS.forEach(function (p) {
-        if (p === pad && noteTimer) return;
-        notes[p] = incoming[p];
-      });
-      if (!noteTimer && notesEl.value !== notes[pad]) { notesEl.value = notes[pad]; renderNoteMeta(); }
-    }
 
     if (changes[K.cards] && isRemote(K.cards, changes[K.cards].newValue)) {
       cards = parseCards(changes[K.cards].newValue);
@@ -1718,7 +1926,11 @@
       if (selectedSlotId && !findSlot(selectedSlotId)) selectedSlotId = null;
       slotsStale = true;
     }
-    if (cardsStale || slotsStale) renderStale();
+    if (changes[K.quests] && isRemote(K.quests, changes[K.quests].newValue)) {
+      quests = parseQuests(changes[K.quests].newValue);
+      questsStale = true;
+    }
+    if (cardsStale || slotsStale || questsStale) renderStale();
   });
 
   // ==================== Ticker ====================
@@ -1766,7 +1978,6 @@
   function updateDateLabels() {
     const d = new Date();
     $('date-label').textContent = d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
-    $('notes-date').textContent = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   }
 
   $('goto-reading').addEventListener('click', function () {
@@ -1781,16 +1992,20 @@
   new ResizeObserver(function () { renderTrack(); }).observe(canvas);
 
   // The stopwatch counts only while a dashboard tab is open. The first tab to open after the last one
-  // closed ends the running segment where the closed tabs were last seen. Tabs share one renderer
-  // thread, so tabs restored together run this block one at a time and only the first one pauses.
+  // closed stops the session where the closed tabs were last seen. Tabs share one renderer
+  // thread, so tabs restored together run this block one at a time and only the first one stops.
+  // Reloading this page is not closing it: the session goes on.
+  const reloaded = performance.getEntriesByType('navigation')[0].type === 'reload' &&
+    focusSessionRun === sw.since && Date.now() - stored[K.seen] < RELOAD_MAX_MS;
   const otherDashboardOpen = chrome.extension.getViews({ type: 'tab' }).some(function (v) { return v !== window && v.focusDashboardOpen; });
   window.focusDashboardOpen = true;
-  if (sw.phase === 'running' && !otherDashboardOpen) dispatch('pause', Math.max(sw.since, Math.min(Date.now(), stored[K.seen] || 0)));
+  if (sw.phase === 'running' && !otherDashboardOpen && !reloaded) dispatch('stop', Math.max(sw.since, Math.min(Date.now(), stored[K.seen] || 0)));
 
   updateDateLabels();
-  showPad('today');
   renderCards();
+  renderQuests();
   renderTimeline();
+  renderSessionBlock();
   renderFocus();
   syncTicker();
   scheduleMinuteTick();

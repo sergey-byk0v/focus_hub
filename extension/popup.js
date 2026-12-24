@@ -125,6 +125,7 @@ const els = {
   ciCount: document.getElementById('ciCount'),
   checkinSaveBtn: document.getElementById('checkinSaveBtn'),
   checkinStatus: document.getElementById('checkinStatus'),
+  checkinToday: document.getElementById('checkinToday'),
   modeReason: document.getElementById('modeReason'),
   modeBlockBtn: document.getElementById('modeBlockBtn'),
   modeBlocklist: document.getElementById('modeBlocklist'),
@@ -713,16 +714,6 @@ function resetTimer() {
   resetTimerDisplay();
 }
 
-function applyBlocking() {
-  if (!els.blockEnabled.checked) {
-    chrome.runtime.sendMessage({ type: 'SET_BLOCKED_DOMAINS', blocklist: [], whitelist: [], mode: listMode });
-    return;
-  }
-  const enabledBlocklist = blocklistSites.filter(site => site.enabled).map(site => site.domain);
-  const enabledWhitelist = whitelistSites.filter(site => site.enabled).map(site => site.domain);
-  chrome.runtime.sendMessage({ type: 'SET_BLOCKED_DOMAINS', blocklist: enabledBlocklist, whitelist: enabledWhitelist, mode: listMode });
-}
-
 function renderSiteList() {
   els.blockedSiteList.innerHTML = '';
   const sites = listMode === 'blocklist' ? blocklistSites : whitelistSites;
@@ -748,7 +739,6 @@ function renderSiteList() {
     cb.addEventListener('change', () => {
       sites[i].enabled = cb.checked;
       saveBlockedSites();
-      if (els.blockEnabled.checked) applyBlocking();
     });
     row.appendChild(cb);
 
@@ -768,7 +758,6 @@ function renderSiteList() {
       sites.splice(i, 1);
       saveBlockedSites();
       renderSiteList();
-      if (els.blockEnabled.checked) applyBlocking();
     });
     row.appendChild(del);
 
@@ -794,7 +783,6 @@ function addBlockedSite() {
   els.newSiteInput.value = '';
   saveBlockedSites();
   renderSiteList();
-  if (els.blockEnabled.checked) applyBlocking();
 }
 
 async function saveBlockedSites() {
@@ -824,7 +812,6 @@ async function loadBlockedSites() {
 
   updateListModeUI();
   renderSiteList();
-  if (els.blockEnabled.checked) applyBlocking();
 }
 
 function updateModeUI() {
@@ -848,15 +835,9 @@ function updateListModeUI() {
 }
 
 async function loadBlockingMode() {
-  return new Promise(resolve => {
-    chrome.runtime.sendMessage({ type: 'GET_BLOCKER_STATE' }, (response) => {
-      if (response) {
-        blockingMode = response.blockingMode || 'reason';
-      }
-      updateModeUI();
-      resolve();
-    });
-  });
+  const result = await chrome.storage.local.get('blockingMode');
+  blockingMode = result.blockingMode || 'reason';
+  updateModeUI();
 }
 
 // Shared capture/stop flow: used by the AM panel pill and the Home play chip
@@ -1020,21 +1001,18 @@ els.savePresetBtn.addEventListener('click', saveCurrentPreset);
 els.blockEnabled.addEventListener('change', () => {
   chrome.storage.local.set({ blockEnabled: els.blockEnabled.checked });
   els.siteBlockingControls.classList.toggle('enabled', els.blockEnabled.checked);
-  applyBlocking();
 });
 
 els.modeBlocklist.addEventListener('click', () => {
   listMode = 'blocklist';
   saveBlockedSites();
   updateListModeUI();
-  if (els.blockEnabled.checked) applyBlocking();
 });
 
 els.modeWhitelist.addEventListener('click', () => {
   listMode = 'whitelist';
   saveBlockedSites();
   updateListModeUI();
-  if (els.blockEnabled.checked) applyBlocking();
 });
 
 els.newSiteInput.addEventListener('keydown', (e) => {
@@ -1124,7 +1102,16 @@ function populateCheckinInputs(cfg) {
   els.ciCount.value = String(cfg ? cfg.count : 5);
 }
 
+function renderCheckinToday(log) {
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  const today = log.filter(p => p.at >= midnight);
+  const count = answer => today.filter(p => p.answer === answer).length;
+  els.checkinToday.hidden = !today.length;
+  els.checkinToday.textContent = 'Today: ' + count('on-task') + ' on task · ' + count('drifted') + ' drifted · ' + count(null) + ' unanswered';
+}
+
 function refreshCheckinUI() {
+  chrome.storage.local.get({ checkinLog: [] }).then(result => renderCheckinToday(result.checkinLog));
   chrome.storage.local.get(CHECKIN_KEY).then(result => {
     populateCheckinInputs(result[CHECKIN_KEY]);
   });
@@ -1439,6 +1426,11 @@ chrome.tabs.onRemoved.addListener((tabId) => {
     musicTabId = null;
     chrome.storage.local.set({ musicTabId: null });
   }
+});
+
+document.getElementById('backupExportBtn').addEventListener('click', downloadBackup);
+document.getElementById('backupImportBtn').addEventListener('click', () => {
+  chrome.tabs.create({ url: chrome.runtime.getURL('import.html') });
 });
 
 var suggestionsEditor = document.getElementById('suggestionsEditor');

@@ -5,7 +5,8 @@
   });
   const params = new URLSearchParams(location.search);
   const targetUrl = params.get('target');
-  const tabId = parseInt(params.get('tabId'), 10);
+  // Not taken from the URL: tab ids change when a session is restored.
+  const { id: tabId, windowId } = await chrome.tabs.getCurrent();
   const mode = params.get('mode');
 
   const siteNameEl = document.getElementById('site-name');
@@ -20,6 +21,7 @@
   const blockedUi = document.getElementById('blocked-ui');
   const blockedSiteName = document.getElementById('blocked-site-name');
   const closeBtn = document.getElementById('close-btn');
+  const dismissBtn = document.getElementById('dismiss-btn');
 
   const suggestionsUi = document.getElementById('suggestions-ui');
   const suggestionsList = document.getElementById('suggestions-list');
@@ -98,10 +100,60 @@
   if (mode === 'block') {
     reasonUi.style.display = 'none';
     blockedUi.style.display = 'block';
+    dismissBtn.style.display = 'none';
 
     closeBtn.addEventListener('click', () => {
       if (tabId) chrome.tabs.remove(tabId);
     });
+    return;
+  }
+
+  let loggedAt = null;
+
+  // ===== Never mind =====
+  // The service worker passes `prev` only if that page will not prompt. A page that forwards to
+  // the blocked site by itself brings us straight back here, so do not return to it twice.
+  const lastReturn = JSON.parse(sessionStorage.getItem('lastReturn') || 'null');
+  const bounced = lastReturn && lastReturn.prev === params.get('prev') && Date.now() - lastReturn.at < 3000;
+  const prevUrl = bounced ? null : params.get('prev');
+
+  async function dismiss() {
+    dismissBtn.disabled = true;
+    if (mode !== 'session') await logEntry('dismissed');
+    if (prevUrl) {
+      sessionStorage.setItem('lastReturn', JSON.stringify({ prev: prevUrl, at: Date.now() }));
+      location.replace(prevUrl);
+      return;
+    }
+    // Closing the last tab would close the window with it.
+    const tabs = await chrome.tabs.query({ windowId });
+    if (tabs.length === 1) await chrome.tabs.create({ windowId });
+    chrome.tabs.remove(tabId);
+  }
+  dismissBtn.addEventListener('click', dismiss);
+
+  // ===== Focus session =====
+  if (mode === 'session') {
+    reasonUi.style.display = 'none';
+    document.getElementById('statsSection').style.display = 'none';
+    document.getElementById('session-ui').style.display = 'block';
+    document.getElementById('session-site-name').textContent = siteDisplay;
+    dismissBtn.textContent = prevUrl ? 'Go back' : 'Close tab';
+    const continueBtn = document.getElementById('session-continue-btn');
+
+    // The page can outlive the session, also through a browser restart.
+    const showState = async () => {
+      const { session } = await chrome.runtime.sendMessage({ type: 'GET_BLOCKER_STATE' });
+      document.getElementById('session-title').textContent = session ? 'Focus session running' : 'Focus session ended';
+      document.getElementById('session-text').textContent = session ? 'is blocked until the session ends.' : 'was blocked while it ran.';
+      continueBtn.style.display = session ? 'none' : '';
+    };
+    continueBtn.addEventListener('click', () => chrome.tabs.update(tabId, { url: targetUrl }));
+    chrome.storage.onChanged.addListener(changes => { if (changes.focusStopwatch) showState(); });
+    document.addEventListener('visibilitychange', showState);
+    showState();
+    // Not for a reload or a restored tab: those are not new attempts.
+    if (performance.getEntriesByType('navigation')[0].type === 'navigate') await logEntry('session');
     return;
   }
 
@@ -181,41 +233,20 @@
       return;
     }
 
-    var reason;
     var tag = selectedTag;
-    var customText = '';
 
-    if (selectedTag === 'Other') {
-      customText = otherInput.value.trim();
-      if (!customText) {
-        alert('Please enter what you are doing.');
-        return;
-      }
-      reason = 'Other: ' + customText;
-    } else {
-      reason = selectedTag;
+    if (tag === 'Other' && !otherInput.value.trim()) {
+      alert('Please enter what you are doing.');
+      return;
     }
 
-    if (!targetUrl || !tabId) {
+    if (!targetUrl) {
       alert('No target URL specified.');
       return;
     }
 
-    var { entries } = await chrome.storage.local.get({ entries: [] });
-    entries.push({
-      url: targetUrl,
-      reason: reason,
-      tag: tag,
-      customText: customText,
-      timestamp: Date.now(),
-      date: new Date().toISOString()
-    });
-
-    if (entries.length > 10000) {
-      entries.splice(0, entries.length - 10000);
-    }
-
-    await chrome.storage.local.set({ entries });
+    // Not a visit until goToSite(): closing the tab on the next screen leaves a dismissal.
+    await logEntry('dismissed');
 
     if (reasonContentMode === 'suggestions' && suggestionsMap && suggestionsMap[tag.toLowerCase()]) {
       showSuggestionsForTag(tag);
@@ -229,13 +260,42 @@
     goToSite();
   }
 
+  // One entry per visit to this page; later calls only change its outcome.
+  async function logEntry(outcome) {
+    if (!targetUrl) return;
+    if (!loggedAt) loggedAt = new Date();
+    var { entries } = await chrome.storage.local.get({ entries: [] });
+    var entry = entries.find(function (e) { return e.timestamp === loggedAt.getTime() && e.url === targetUrl; });
+    if (!entry) {
+      var tag = selectedTag || '';
+      var customText = tag === 'Other' ? otherInput.value.trim() : '';
+      entry = {
+        url: targetUrl,
+        reason: customText ? 'Other: ' + customText : tag,
+        tag: tag,
+        customText: customText,
+        timestamp: loggedAt.getTime(),
+        date: loggedAt.toISOString()
+      };
+      entries.push(entry);
+    }
+    entry.outcome = outcome;
+
+    if (entries.length > 10000) {
+      entries.splice(0, entries.length - 10000);
+    }
+
+    await chrome.storage.local.set({ entries });
+  }
+
   async function goToSite() {
-    if (!targetUrl || !tabId) return;
-    await chrome.runtime.sendMessage({
+    if (!targetUrl) return;
+    const { success } = await chrome.runtime.sendMessage({
       type: 'APPROVE_TAB',
       tabId: tabId,
       url: targetUrl
     });
+    if (success) await logEntry('proceeded'); // refused while a focus session runs
     chrome.tabs.update(tabId, { url: targetUrl });
   }
 
@@ -246,9 +306,9 @@
       return;
     }
 
-    var headers = 'url,reason,tag,customText,timestamp,date';
+    var headers = 'url,reason,tag,customText,timestamp,date,outcome';
     var rows = entries.map(function (e) {
-      return '"' + escCsv(e.url) + '","' + escCsv(e.reason) + '","' + escCsv(e.tag || '') + '","' + escCsv(e.customText || '') + '","' + e.timestamp + '","' + e.date + '"';
+      return '"' + escCsv(e.url) + '","' + escCsv(e.reason) + '","' + escCsv(e.tag || '') + '","' + escCsv(e.customText || '') + '","' + e.timestamp + '","' + e.date + '","' + outcomeOf(e) + '"';
     });
     var csv = [headers].concat(rows).join('\n');
 
@@ -258,6 +318,11 @@
     a.download = 'site-reasons.csv';
     a.click();
     URL.revokeObjectURL(a.href);
+  }
+
+  // Entries from before outcomes existed were written on Proceed.
+  function outcomeOf(e) {
+    return e.outcome || 'proceeded';
   }
 
   function escCsv(str) {
@@ -495,8 +560,10 @@
   function renderStats() {
     chrome.storage.local.get({ entries: [] }, function (result) {
       var entries = result.entries;
+      // The chart answers "why do I go there", so it counts visits; dismissals are only totalled.
+      var visits = entries.filter(function (e) { return outcomeOf(e) === 'proceeded'; });
       var counts = {};
-      entries.forEach(function (e) {
+      visits.forEach(function (e) {
         var tag = e.tag || 'Other';
         counts[tag] = (counts[tag] || 0) + 1;
       });
@@ -505,7 +572,9 @@
       var maxCount = 0;
       tags.forEach(function (t) { if (counts[t] > maxCount) maxCount = counts[t]; });
 
-      statsTotalEl.textContent = entries.length + ' total';
+      var inSessions = entries.filter(function (e) { return outcomeOf(e) === 'session'; }).length;
+      statsTotalEl.textContent = visits.length + ' proceeded · ' + (entries.length - visits.length - inSessions) + ' dismissed' +
+        (inSessions ? ' · ' + inSessions + ' in focus sessions' : '');
 
       chartEl.innerHTML = '';
       tags.forEach(function (tag) {
@@ -538,7 +607,7 @@
       });
 
       if (tags.length === 0) {
-        chartEl.innerHTML = '<div style="text-align:center;color:var(--text-muted);font-size:12px;padding:16px 0;">No entries yet</div>';
+        chartEl.innerHTML = '<div style="text-align:center;color:var(--text-muted);font-size:12px;padding:16px 0;">' + (entries.length ? 'No visits yet' : 'No entries yet') + '</div>';
       }
     });
   }

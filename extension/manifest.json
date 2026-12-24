@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Focus Hub",
   "version": "1.7.0",
-  "description": "Focus tools: audio for focus, website blocking, and a focus dashboard with plan cards, a timeline and stopwatch goals.",
+  "description": "Focus tools: audio for focus, website blocking, and a focus dashboard with to-do cards, daily quests, a timeline and stopwatch goals.",
   "permissions": [
     "webNavigation",
     "storage",

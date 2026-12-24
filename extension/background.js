@@ -53,11 +53,8 @@ function sendMessageToOffscreen(data) {
 
 // ==================== Site Reason Blocker Section ====================
 
-let blocklistDomains = [];
-let whitelistDomains = [];
-let listMode = 'blocklist';
-let blockingMode = 'reason';
-const APPROVAL_WINDOW_MS = 15000;
+const BLOCK_PAGE = chrome.runtime.getURL('block.html');
+const APPROVAL_WINDOW_MS = 15000; // how long an unused approval waits for its page to load
 
 function normalizeHost(h) {
   return String(h || '').replace(/^www\./, '').toLowerCase();
@@ -69,19 +66,95 @@ function sameDomain(a, b) {
   return a === b || a.endsWith('.' + b) || b.endsWith('.' + a);
 }
 
-async function approveUrl(tabId, url) {
+// One grant per tab in chrome.storage.session: { domain, expires } until the tab reaches the
+// approved domain, then { domain } for as long as it stays there (see the tabs.onUpdated listener).
+// `music` marks the focus-music tab, the only grant that also holds during a focus session.
+async function approveUrl(tabId, url, music = false) {
   let domain = '';
   try { domain = normalizeHost(new URL(url).hostname); } catch (_) {}
-  const key = String(tabId);
-  await chrome.storage.session.set({ [key]: { domain, expires: Date.now() + APPROVAL_WINDOW_MS } });
+  await chrome.storage.session.set({ [String(tabId)]: { domain, music, expires: Date.now() + APPROVAL_WINDOW_MS } });
 }
 
-async function loadBlockerState() {
-  const result = await chrome.storage.local.get(['blocklistDomains', 'whitelistDomains', 'listMode', 'blockingMode', 'focusMusicUrl']);
-  if (result.blocklistDomains) blocklistDomains = result.blocklistDomains;
-  if (result.whitelistDomains) whitelistDomains = result.whitelistDomains;
-  if (result.listMode) listMode = result.listMode;
-  if (result.blockingMode) blockingMode = result.blockingMode;
+// Session key for the last page the tab showed other than the block page.
+const pageKey = (tabId) => 'page:' + tabId;
+
+function grantCovers(grant, url) {
+  return !!grant && sameDomain(grant.domain, url.hostname);
+}
+
+function grantAllows(grant, url, state) {
+  return grantCovers(grant, url) && (!state.session || grant.music);
+}
+
+// ---- Focus session: on while the dashboard stopwatch runs in an open dashboard ----
+// focusStopwatch alone is not enough: it keeps saying "running" after the last dashboard closes or
+// the browser crashes, until a dashboard opens again. The dashboard writes focusSessionRun (session
+// storage, gone after a browser restart) on Start; it must match the stopwatch, and it is dropped
+// when the last dashboard goes away, so a reopened dashboard cannot revive the session while it loads.
+const DASHBOARD_PAGE = chrome.runtime.getURL('dashboard.html');
+
+// A reloading dashboard still counts. A discarded or crashed one keeps its tab but has no document.
+async function isDashboardOpen(exceptTabId) {
+  const [tabs, documents] = await Promise.all([
+    chrome.tabs.query({ url: DASHBOARD_PAGE + '*' }),
+    chrome.runtime.getContexts({ contextTypes: ['TAB'] })
+  ]);
+  return tabs.some(t => t.id !== exceptTabId && (t.status === 'loading' || documents.some(d => d.tabId === t.id)));
+}
+
+async function isFocusSessionOn() {
+  const [{ focusStopwatch: sw }, { focusSessionRun }] = await Promise.all([
+    chrome.storage.local.get('focusStopwatch'), chrome.storage.session.get('focusSessionRun')
+  ]);
+  return !!sw && sw.phase === 'running' && sw.since === focusSessionRun && isDashboardOpen();
+}
+
+async function endSessionWithoutDashboard(exceptTabId) {
+  const { focusSessionRun } = await chrome.storage.session.get('focusSessionRun');
+  if (focusSessionRun && !(await isDashboardOpen(exceptTabId))) await chrome.storage.session.remove('focusSessionRun');
+}
+
+chrome.tabs.onRemoved.addListener((tabId) => { endSessionWithoutDashboard(tabId); });
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (changeInfo.url && !changeInfo.url.startsWith(DASHBOARD_PAGE)) endSessionWithoutDashboard();
+});
+
+// What applies to a navigation right now. Read every time: nothing cached in memory can go stale
+// when the worker restarts, and a session overrides the switch and the mode without rewriting them.
+async function getBlockerState() {
+  const [prefs, session] = await Promise.all([
+    chrome.storage.local.get({ blockEnabled: false, listMode: 'blocklist', blocklistSites: [], whitelistSites: [], blockingMode: 'reason' }),
+    isFocusSessionOn()
+  ]);
+  const whitelist = prefs.listMode === 'whitelist';
+  const domains = (whitelist ? prefs.whitelistSites : prefs.blocklistSites)
+    .filter(site => typeof site === 'string' || (site && site.enabled))
+    .map(site => normalizeHost(site.domain || site));
+  return {
+    session,
+    whitelist,
+    domains,
+    // An empty whitelist would block the whole web, so a session with an empty list blocks nothing.
+    enabled: session ? domains.length > 0 : prefs.blockEnabled,
+    hard: prefs.blockingMode === 'complete'
+  };
+}
+
+function isBlocked(url, state) {
+  if (!state.enabled || !/^https?:$/.test(url.protocol)) return false;
+  const host = normalizeHost(url.hostname);
+  return state.domains.some(d => host === d || host.endsWith('.' + d)) !== state.whitelist;
+}
+
+// The page "Never mind" can return to: where the tab was, unless that would prompt as well.
+function returnUrl(from, state, grant) {
+  try {
+    if (from.startsWith(BLOCK_PAGE)) return '';
+    if (from.startsWith(chrome.runtime.getURL(''))) return from;
+    const url = new URL(from);
+    if (/^https?:$/.test(url.protocol) && (!isBlocked(url, state) || grantAllows(grant, url, state))) return from;
+  } catch (_) {}
+  return '';
 }
 
 chrome.webNavigation.onBeforeNavigate.addListener(async (details) => {
@@ -92,43 +165,49 @@ chrome.webNavigation.onBeforeNavigate.addListener(async (details) => {
   if (details.frameType && details.frameType !== 'outermost_frame') return;
   if (details.frameId !== 0 && details.frameType === undefined) return;
 
-  if (blocklistDomains.length === 0 && whitelistDomains.length === 0) {
-    const result = await chrome.storage.local.get(['blocklistDomains', 'whitelistDomains', 'listMode', 'focusMusicUrl']);
-    if (result.blocklistDomains) blocklistDomains = result.blocklistDomains;
-    if (result.whitelistDomains) whitelistDomains = result.whitelistDomains;
-    if (result.listMode) listMode = result.listMode;
-  }
-
-  if (listMode === 'blocklist' && blocklistDomains.length === 0) return;
-
   try {
     const url = new URL(details.url);
-    const hostname = url.hostname.replace(/^www\./, '');
-
-    let shouldBlock;
-    if (listMode === 'blocklist') {
-      shouldBlock = blocklistDomains.some(d => hostname === d || hostname.endsWith('.' + d));
-    } else {
-      shouldBlock = !whitelistDomains.some(d => hostname === d || hostname.endsWith('.' + d));
-    }
-    if (!shouldBlock) return;
-
     const key = String(details.tabId);
-
-    const { [key]: grant } = await chrome.storage.session.get(key);
-    // Do NOT consume the grant: Chrome can fire onBeforeNavigate repeatedly for one
-    // navigation (redirect chains, prerender activation) and consuming on first use
-    // re-blocks the site instantly. The grant self-expires after APPROVAL_WINDOW_MS.
-    if (grant && grant.expires > Date.now() && sameDomain(grant.domain, hostname)) {
-      return;
+    let [tab, state, { [key]: grant, [pageKey(key)]: page }] = await Promise.all([
+      chrome.tabs.get(details.tabId).catch(() => null),
+      getBlockerState(),
+      chrome.storage.session.get([key, pageKey(key)])
+    ]);
+    if (grant && grant.expires <= Date.now()) {
+      await chrome.storage.session.remove(key);
+      grant = null;
     }
+    // Checking does not consume the grant: one navigation can fire this event repeatedly.
+    if (!isBlocked(url, state) || grantAllows(grant, url, state)) return;
 
-    const mode = blockingMode === 'complete' ? '&mode=block' : '';
-    const blockUrl = chrome.runtime.getURL('block.html')
-      + `?target=${encodeURIComponent(details.url)}&tabId=${details.tabId}${mode}`;
-    chrome.tabs.update(details.tabId, { url: blockUrl });
+    const params = new URLSearchParams({ target: details.url });
+    const prev = returnUrl(page || (tab && tab.url) || '', state, grant);
+    if (prev) params.set('prev', prev);
+    if (state.session) params.set('mode', 'session');
+    else if (state.hard) params.set('mode', 'block');
+    await chrome.tabs.update(details.tabId, { url: BLOCK_PAGE + '?' + params });
   } catch (e) {
-    // Invalid URL — skip
+    // Invalid URL or the tab is gone — skip
+  }
+});
+
+// The tab's address changed: a waiting grant becomes active on the approved domain, and a
+// move to any other domain ends it. The block page is not a move, the tab only paused there.
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
+  if (!changeInfo.url || changeInfo.url.startsWith(BLOCK_PAGE)) return;
+  const url = new URL(changeInfo.url);
+  const key = String(tabId);
+  const [state, { [key]: grant }] = await Promise.all([getBlockerState(), chrome.storage.session.get(key)]);
+  // A fast site can show up for a moment before the block page replaces it; not a move either.
+  if (isBlocked(url, state) && !grantAllows(grant, url, state)) return;
+  const covered = grantCovers(grant, url);
+  await chrome.storage.session.set({ [pageKey(tabId)]: changeInfo.url });
+
+  if (covered) {
+    if (grant.expires) await chrome.storage.session.set({ [key]: { domain: grant.domain, music: grant.music } });
+  } else if (grant && (!grant.expires || /^https?:$/.test(url.protocol))) {
+    // A waiting grant outlives only the new-tab page that openMusicTab() starts from.
+    await chrome.storage.session.remove(key);
   }
 });
 
@@ -137,7 +216,7 @@ chrome.webNavigation.onBeforeNavigate.addListener(async (details) => {
 async function openMusicTab(url) {
   const target = url || 'https://www.youtube.com/watch?v=lTRiuFIWV54';
   const tab = await chrome.tabs.create({});
-  await approveUrl(tab.id, target);
+  await approveUrl(tab.id, target, true);
   await chrome.tabs.update(tab.id, { url: target });
   await chrome.storage.local.set({ musicTabId: tab.id });
   return tab;
@@ -257,16 +336,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     // Add minutes to the remaining time; works while running and while paused.
     (async () => {
       const addMs = Math.max(0, (message.seconds || 0)) * 1000;
-      const MAX_MS = 5400 * 1000;
+      const MAX_MS = 86400 * 1000; // same 24 h cap as MAX_TIMER_SECONDS in popup.js
       const { countdownEndTime, countdownPausedRemaining, countdownTotalMs } =
         await chrome.storage.local.get(['countdownEndTime', 'countdownPausedRemaining', 'countdownTotalMs']);
       if (countdownPausedRemaining) {
-        const remaining = Math.min(MAX_MS, countdownPausedRemaining * 1000 + addMs) / 1000;
+        const remaining = Math.max(countdownPausedRemaining, Math.min(MAX_MS, countdownPausedRemaining * 1000 + addMs) / 1000);
         const total = Math.max(countdownTotalMs || 0, remaining * 1000);
         await chrome.storage.local.set({ countdownPausedRemaining: Math.round(remaining), countdownTotalMs: total });
         sendResponse({ success: true, state: 'paused', pausedRemaining: Math.round(remaining), totalMs: total });
       } else if (countdownEndTime && countdownEndTime > Date.now()) {
-        const endTime = Math.min(Date.now() + MAX_MS, countdownEndTime + addMs);
+        const endTime = Math.max(countdownEndTime, Math.min(Date.now() + MAX_MS, countdownEndTime + addMs));
         const remaining = endTime - Date.now();
         const total = Math.max(countdownTotalMs || 0, remaining);
         await chrome.storage.local.set({ countdownEndTime: endTime, countdownTotalMs: total });
@@ -321,19 +400,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  if (message.type === 'SET_BLOCKED_DOMAINS') {
-    blocklistDomains = message.blocklist || [];
-    whitelistDomains = message.whitelist || [];
-    listMode = message.mode || 'blocklist';
-    chrome.storage.local.set({ blocklistDomains, whitelistDomains, listMode });
-    sendResponse({ success: true });
-    return true;
-  }
-
   if (message.type === 'SET_BLOCKING_MODE') {
-    blockingMode = message.mode;
-    chrome.storage.local.set({ blockingMode });
-    sendResponse({ success: true });
+    chrome.storage.local.set({ blockingMode: message.mode }).then(() => sendResponse({ success: true }));
     return true;
   }
 
@@ -351,14 +419,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === 'APPROVE_TAB') {
     (async () => {
-      await approveUrl(message.tabId, message.url);
-      sendResponse({ success: true });
+      // A reason page that was open when the session started cannot approve its way through it.
+      const { session } = await getBlockerState();
+      if (!session) await approveUrl(message.tabId, message.url);
+      sendResponse({ success: !session });
     })();
     return true;
   }
 
   if (message.type === 'GET_BLOCKER_STATE') {
-    sendResponse({ blocklistDomains, whitelistDomains, listMode, blockingMode });
+    getBlockerState().then(sendResponse);
     return true;
   }
 
@@ -438,6 +508,8 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     await handleTimerExpiry();
   } else if (alarm.name === 'checkin-due') {
     await handleCheckinDue();
+  } else if (alarm.name === CHECKIN_EXPIRE_ALARM) {
+    await clearCheckinPrompts();
   }
 });
 
@@ -510,17 +582,60 @@ async function scheduleNextCheckin() {
   }
 }
 
+// checkinLog: [{ at, answer: 'on-task' | 'drifted' | null, session, answeredAt? }], one per prompt shown.
+// It is written unanswered as soon as the prompt is up, so a missed or dismissed prompt stays in the data.
+const CHECKIN_LOG_KEY = 'checkinLog';
+const CHECKIN_ID_PREFIX = 'checkin:'; // + at, so a click finds its own prompt after a worker restart
+const CHECKIN_EXPIRE_ALARM = 'checkin-expire';
+const CHECKIN_VISIBLE_MIN = 10; // later than this, "right now" would mean another moment
+const CHECKIN_ANSWERS = [{ answer: 'on-task', title: 'On task' }, { answer: 'drifted', title: 'Drifted' }];
+
+// One edit at a time: a double click sends two events that would both read the unanswered log.
+let checkinLogEdit = Promise.resolve();
+function editCheckinLog(edit) {
+  const run = async () => {
+    const { [CHECKIN_LOG_KEY]: log } = await chrome.storage.local.get({ [CHECKIN_LOG_KEY]: [] });
+    if (edit(log)) await chrome.storage.local.set({ [CHECKIN_LOG_KEY]: log });
+  };
+  return checkinLogEdit = checkinLogEdit.then(run, run);
+}
+
+async function clearCheckinPrompts() {
+  const ids = Object.keys(await chrome.notifications.getAll()).filter(id => id.startsWith(CHECKIN_ID_PREFIX));
+  await Promise.all(ids.map(id => chrome.notifications.clear(id)));
+}
+
 async function handleCheckinDue() {
   try {
-    await chrome.notifications.create({
+    const at = Date.now();
+    const session = await isFocusSessionOn();
+    await clearCheckinPrompts();
+    await chrome.notifications.create(CHECKIN_ID_PREFIX + at, {
       type: 'basic',
       iconUrl: 'icons/icon48.png',
       title: 'Focus check-in',
-      message: "How's your focus right now? Take a breath and notice."
+      message: "How's your focus right now? Take a breath and notice.",
+      buttons: CHECKIN_ANSWERS.map(({ title }) => ({ title })),
+      requireInteraction: true
     });
+    await editCheckinLog(log => log.push({ at, answer: null, session }));
+    await chrome.alarms.create(CHECKIN_EXPIRE_ALARM, { delayInMinutes: CHECKIN_VISIBLE_MIN });
   } catch (_) {}
   await scheduleNextCheckin();
 }
+
+chrome.notifications.onButtonClicked.addListener(async (id, button) => {
+  if (!id.startsWith(CHECKIN_ID_PREFIX)) return;
+  const at = Number(id.slice(CHECKIN_ID_PREFIX.length));
+  await editCheckinLog(log => {
+    const prompt = log.find(p => p.at === at);
+    if (!prompt || prompt.answer) return false; // the first click counts
+    prompt.answer = CHECKIN_ANSWERS[button].answer;
+    prompt.answeredAt = Date.now();
+    return true;
+  });
+  await chrome.notifications.clear(id);
+});
 
 async function checkinStatus() {
   const { [CHECKIN_KEY]: cfg } = await chrome.storage.local.get(CHECKIN_KEY);
@@ -539,8 +654,8 @@ async function checkinStatus() {
 // ==================== Tab Cleanup ====================
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
-  // Clean up expired-session grant so keys don't accumulate
-  await chrome.storage.session.remove(String(tabId)).catch(() => {});
+  // The approval ends with its tab
+  await chrome.storage.session.remove([String(tabId), pageKey(tabId)]).catch(() => {});
   // Read from storage: SW memory may not be loaded after a restart
   const { capturedTabId: stored } = await chrome.storage.local.get('capturedTabId');
   if (stored && Number(stored) === tabId) {
@@ -641,4 +756,3 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 });
 
 loadState();
-loadBlockerState();
