@@ -104,14 +104,6 @@
         <div id="divider" title="Drag to resize"></div>
       </section>
 
-      <section class="area-plan aero-pane aero-sheen pane" id="cards-panel">
-        <div class="pane-h aero-pane-head">
-          <h2 class="aero-tick">To-dos</h2><span class="sub" id="plan-sum"></span>
-          <span class="right"><button id="add-card-btn" class="aero-btn glass mini" type="button">+ Card</button></span>
-        </div>
-        <div id="card-deck"></div>
-      </section>
-
       <section class="area-quests aero-pane aero-sheen pane" id="quests-panel">
         <div class="pane-h aero-pane-head">
           <h2 class="aero-tick">Daily quests</h2>
@@ -122,6 +114,14 @@
           <button id="add-quest-btn" type="button">+ one more</button>
         </div>
       </section>
+
+      <section class="area-plan aero-pane aero-sheen pane" id="cards-panel">
+        <div class="pane-h aero-pane-head">
+          <h2 class="aero-tick">To-dos</h2><span class="sub" id="plan-sum"></span>
+          <span class="right"><button id="add-card-btn" class="aero-btn glass mini" type="button">+ Card</button></span>
+        </div>
+        <div id="card-deck"></div>
+      </section>
     </main>
   </div>
   <div id="undo-toast" class="aero-lift" role="status" hidden>
@@ -129,6 +129,7 @@
   </div>
   <script src="theme-data.js"></script>
   <script src="track-sprite.js"></script>
+  <script src="shared.js"></script>
   <script src="dashboard.js"></script>
 </body>
 </html>

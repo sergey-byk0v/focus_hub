@@ -1,3 +1,5 @@
+importScripts('shared.js');
+
 // ==================== AM Modulator Section ====================
 
 const OFFSCREEN_URL = chrome.runtime.getURL('offscreen.html');
@@ -129,7 +131,8 @@ async function getBlockerState() {
   const whitelist = prefs.listMode === 'whitelist';
   const domains = (whitelist ? prefs.whitelistSites : prefs.blocklistSites)
     .filter(site => typeof site === 'string' || (site && site.enabled))
-    .map(site => normalizeHost(site.domain || site));
+    .map(site => siteHost(site.domain || site))
+    .filter(Boolean);
   return {
     session,
     whitelist,
@@ -470,13 +473,14 @@ async function handleTimerExpiry() {
   // never abort cleanup, or the capture keeps running forever with no alert.
   await done(sendMessageToOffscreen({ type: 'STOP' }));
   await done(closeOffscreen());
+  const { capturedTabId: amTab } = await chrome.storage.local.get('capturedTabId');
   await clearState();
   try {
     await chrome.notifications.create({
       type: 'basic',
       iconUrl: 'icons/icon48.png',
-      title: 'Timer Expired',
-      message: 'AM modulation has stopped.'
+      title: 'Timer finished',
+      message: amTab ? 'Time is up. AM has stopped.' : 'Time is up.'
     });
   } catch (_) {}
   try {
@@ -555,7 +559,8 @@ async function scheduleNextCheckin() {
     return;
   }
   const now = new Date();
-  if (cfg.day !== checkinDayStr(now)) {
+  // Later than today means today is done and tomorrow is already planned.
+  if ((cfg.day || '') < checkinDayStr(now)) {
     cfg.times = generateCheckinTimes(cfg, new Date());
     cfg.day = checkinDayStr(now);
     await chrome.storage.local.set({ [CHECKIN_KEY]: cfg });
@@ -641,14 +646,9 @@ async function checkinStatus() {
   const { [CHECKIN_KEY]: cfg } = await chrome.storage.local.get(CHECKIN_KEY);
   if (!cfg || !cfg.enabled) return { enabled: false };
   const today = checkinDayStr(new Date());
-  if (cfg.day !== today) {
-    await scheduleNextCheckin();
-    const fresh = (await chrome.storage.local.get(CHECKIN_KEY))[CHECKIN_KEY];
-    const remaining = (fresh.times || []).filter(t => t > Date.now());
-    return { enabled: true, nextTime: remaining[0] || null, remaining: remaining.length };
-  }
-  const remaining = (cfg.times || []).filter(t => t > Date.now());
-  return { enabled: true, nextTime: remaining[0] || null, remaining: remaining.length };
+  if ((cfg.day || '') < today || !(await chrome.alarms.get(CHECKIN_ALARM))) await scheduleNextCheckin();
+  const { [CHECKIN_KEY]: plan } = await chrome.storage.local.get(CHECKIN_KEY);
+  return { enabled: true, remaining: plan.day === today ? plan.times.filter(t => t > Date.now()).length : 0 };
 }
 
 // ==================== Tab Cleanup ====================
@@ -674,32 +674,29 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 
 chrome.runtime.onStartup.addListener(async () => {
   try { await chrome.storage.session.clear(); } catch (_) {}
-  try {
-    chrome.contextMenus.removeAll();
-    chrome.contextMenus.create({
-      id: 'focushub-save-reading',
-      title: 'Save to Focus Hub reading list',
-      contexts: ['page', 'link']
-    });
-  } catch (_) {}
+  createReadingMenus();
   maybeAutoOpenMusic();
   scheduleNextCheckin().catch(() => {});
 });
 
 chrome.runtime.onInstalled.addListener(async (details) => {
   try { await chrome.storage.session.clear(); } catch (_) {}
-  try {
-    chrome.contextMenus.create({
-      id: 'focushub-save-reading',
-      title: 'Save to Focus Hub reading list',
-      contexts: ['page', 'link']
-    });
-  } catch (_) {}
+  createReadingMenus();
   if (details.reason === 'install' || details.reason === 'update') {
     maybeAutoOpenMusic();
   }
   scheduleNextCheckin().catch(() => {});
 });
+
+// Chrome keeps menus between runs, so they are replaced, not added. onStartup and onInstalled can
+// both fire at one start; the second call must not run its removeAll between the first one's steps.
+let readingMenus = null;
+function createReadingMenus() {
+  readingMenus = readingMenus || new Promise(done => chrome.contextMenus.removeAll(done)).then(() => {
+    chrome.contextMenus.create({ id: 'focushub-save-page', title: 'Save to Focus Hub reading list', contexts: ['page'] });
+    chrome.contextMenus.create({ id: 'focushub-save-link', title: 'Save link to Focus Hub reading list', contexts: ['link'] });
+  });
+}
 
 function readingMenuTitleForUrl(url, saved) {
   var item = (saved || []).find(function (a) { return a && a.url === url; });
@@ -713,7 +710,7 @@ async function refreshReadingMenu(url) {
     if (!url || !/^https?:\/\//i.test(url)) return;
     var res = await chrome.storage.local.get({ savedArticles: [] });
     var saved = Array.isArray(res.savedArticles) ? res.savedArticles : [];
-    chrome.contextMenus.update('focushub-save-reading', { title: readingMenuTitleForUrl(url, saved) });
+    await chrome.contextMenus.update('focushub-save-page', { title: readingMenuTitleForUrl(url, saved) });
   } catch (_) {}
 }
 
@@ -729,30 +726,31 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-  if (info.menuItemId !== 'focushub-save-reading') return;
-  var url = (info.linkUrl || info.pageUrl || (tab ? tab.url : null) || '').trim();
-  if (!url) return;
+  const isLink = info.menuItemId === 'focushub-save-link';
+  if (!isLink && info.menuItemId !== 'focushub-save-page') return;
+  const url = (isLink ? info.linkUrl : info.pageUrl || (tab && tab.url) || '').trim();
   if (!/^https?:\/\//i.test(url)) return;
-  var title = (tab && tab.title) || url;
-  var res = await chrome.storage.local.get({ savedArticles: [] });
-  var saved = Array.isArray(res.savedArticles) ? res.savedArticles : [];
-  var existing = saved.find(function (a) { return a && a.url === url; });
-  if (existing) {
-    existing.status = existing.status === 'archived' ? 'active' : 'archived';
-    await chrome.storage.local.set({ savedArticles: saved });
-    try {
-      await chrome.notifications.create({
-        type: 'basic',
-        iconUrl: 'icons/icon48.png',
-        title: 'Focus Hub',
-        message: existing.status === 'archived' ? 'Moved to archive' : 'Restored to active'
-      });
-    } catch (_) {}
-  } else {
-    saved.unshift({ title: String(title).slice(0, 240) || url, url: url, addedAt: Date.now(), status: 'active' });
-    await chrome.storage.local.set({ savedArticles: saved });
+  let notice = '';
+  await editSavedArticles(saved => {
+    const existing = saved.find(a => a && a.url === url);
+    if (!existing) {
+      // Only the page's own title is known; for a link that would name the wrong article.
+      const title = isLink ? url : String(tab && tab.title || url).slice(0, 240);
+      saved.unshift({ title, url, addedAt: Date.now(), status: 'active' });
+    } else if (existing.status === 'archived') {
+      existing.status = 'active';
+      notice = 'Restored to active';
+    } else if (isLink) {
+      notice = 'Already in the reading list';
+    } else {
+      existing.status = 'archived';
+      notice = 'Moved to archive';
+    }
+  });
+  if (notice) {
+    chrome.notifications.create({ type: 'basic', iconUrl: 'icons/icon48.png', title: 'Focus Hub', message: notice }).catch(() => {});
   }
-  refreshReadingMenu(url);
+  if (tab && tab.url) refreshReadingMenu(tab.url);
 });
 
 loadState();

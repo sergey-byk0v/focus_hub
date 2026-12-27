@@ -20,7 +20,6 @@
   const reasonUi = document.getElementById('reason-ui');
   const blockedUi = document.getElementById('blocked-ui');
   const blockedSiteName = document.getElementById('blocked-site-name');
-  const closeBtn = document.getElementById('close-btn');
   const dismissBtn = document.getElementById('dismiss-btn');
 
   const suggestionsUi = document.getElementById('suggestions-ui');
@@ -96,18 +95,6 @@
     }
   })();
 
-  // ===== Block mode =====
-  if (mode === 'block') {
-    reasonUi.style.display = 'none';
-    blockedUi.style.display = 'block';
-    dismissBtn.style.display = 'none';
-
-    closeBtn.addEventListener('click', () => {
-      if (tabId) chrome.tabs.remove(tabId);
-    });
-    return;
-  }
-
   let loggedAt = null;
 
   // ===== Never mind =====
@@ -119,7 +106,7 @@
 
   async function dismiss() {
     dismissBtn.disabled = true;
-    if (mode !== 'session') await logEntry('dismissed');
+    if (!mode) await logEntry('dismissed'); // only the reason page logs its own entry
     if (prevUrl) {
       sessionStorage.setItem('lastReturn', JSON.stringify({ prev: prevUrl, at: Date.now() }));
       location.replace(prevUrl);
@@ -132,13 +119,19 @@
   }
   dismissBtn.addEventListener('click', dismiss);
 
-  // ===== Focus session =====
-  if (mode === 'session') {
+  // ===== Hard block and focus session: no reasons, no statistics =====
+  if (mode) {
     reasonUi.style.display = 'none';
     document.getElementById('statsSection').style.display = 'none';
+    dismissBtn.textContent = prevUrl ? 'Go back' : 'Close tab';
+  }
+  if (mode === 'block') {
+    blockedUi.style.display = 'block';
+    return;
+  }
+  if (mode === 'session') {
     document.getElementById('session-ui').style.display = 'block';
     document.getElementById('session-site-name').textContent = siteDisplay;
-    dismissBtn.textContent = prevUrl ? 'Go back' : 'Close tab';
     const continueBtn = document.getElementById('session-continue-btn');
 
     // The page can outlive the session, also through a browser restart.

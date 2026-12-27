@@ -47,7 +47,7 @@ const SITE_BLOCK_FEATURES = {
   ],
   'twitch.tv': [
     { settingKey: 'hideFollowedSidebar', title: 'Hide Followed Sidebar', description: 'Hide the followed-channels sidebar below the player' },
-    { settingKey: 'hideHomepageRecommendations', title: 'Hide Recommended Streams', description: 'Hide recommended and carousel sections on the homepage' },
+    { settingKey: 'hideHomepageRecommendations', title: 'Hide Recommended Channels', description: 'Hide the Recommended Channels section in the left sidebar' },
     { settingKey: 'hideRelatedChannels', title: 'Hide Related Channels', description: 'Hide related channels listed next to the player' },
     { settingKey: 'hideLiveChannels', title: 'Hide Live Channels', description: 'Hide the Live Channels section in the left sidebar' },
     { settingKey: 'hideHomepage', title: 'Hide Homepage', description: 'Hide the carousel and feed sections on the homepage' }
@@ -103,6 +103,8 @@ const els = {
   blockedSiteList: document.getElementById('blockedSiteList'),
   newSiteInput: document.getElementById('newSiteInput'),
   addSiteBtn: document.getElementById('addSiteBtn'),
+  siteError: document.getElementById('siteError'),
+  sessionListNote: document.getElementById('sessionListNote'),
   timerDisplay: document.getElementById('timerDisplay'),
   timerOrb: document.getElementById('timerOrb'),
   trackCanvas: document.getElementById('trackCanvas'),
@@ -220,6 +222,7 @@ function applyPreset(preset) {
   els.spatialSpeed.value = p.spatialSpeed;
   els.spatialWidth.value = p.spatialWidth * 100;
   els.crossoverEnabled.checked = p.crossoverEnabled;
+  crossoverMode = p.crossoverMode || 'low';
   els.crossoverFreq.value = p.crossoverFreq;
   els.pinkNoiseEnabled.checked = p.pinkNoiseEnabled;
   els.pinkNoiseMix.value = p.pinkNoiseMix * 100;
@@ -584,6 +587,7 @@ function updateTimerUI() {
     if (els.icReset) els.icReset.style.display = pendingDirty ? 'block' : 'none';
     if (els.icStopSquare) els.icStopSquare.style.display = pendingDirty ? 'none' : 'block';
   }
+  renderHomeTimer();
 }
 
 function showTime(ms) {
@@ -600,7 +604,6 @@ function displayTick() {
   showTime(remaining);
   renderRing(remaining);
   updateTimerUI();
-  renderHomeTimer();
 }
 
 function startDisplayTick(endTime, totalMs) {
@@ -622,7 +625,6 @@ function setPausedDisplay(remainingMs, totalMs) {
   showTime(remainingMs);
   renderRing(remainingMs);
   updateTimerUI();
-  renderHomeTimer();
 }
 
 function stopDisplayTick() {
@@ -646,13 +648,8 @@ function renderHomeTimer() {
   const active = timerState !== 'idle';
   homeEls.card.classList.toggle('running', timerState === 'running');
   homeEls.card.classList.toggle('paused', timerState === 'paused');
-  if (active) {
-    homeEls.countdown.textContent = formatTime(currentTimerMs());
-    homeEls.countdown.classList.add('active');
-  } else {
-    homeEls.countdown.textContent = '00:00';
-    homeEls.countdown.classList.remove('active');
-  }
+  homeEls.countdown.textContent = formatTime(active ? currentTimerMs() : pendingSeconds() * 1000);
+  homeEls.countdown.classList.toggle('active', active);
 }
 
 function renderHomeAM() {
@@ -707,7 +704,6 @@ function resetTimerDisplay() {
   showTime(pendingSeconds() * 1000);
   renderRing(0);
   updateTimerUI();
-  renderHomeTimer();
 }
 
 function resetTimer() {
@@ -717,6 +713,7 @@ function resetTimer() {
 function renderSiteList() {
   els.blockedSiteList.innerHTML = '';
   const sites = listMode === 'blocklist' ? blocklistSites : whitelistSites;
+  renderSessionListNote();
 
   // Fix 11: empty state
   if (sites.length === 0) {
@@ -724,7 +721,7 @@ function renderSiteList() {
     hint.style.cssText = 'padding:8px 2px; font-size:12px; color:var(--text-muted);';
     hint.textContent = listMode === 'blocklist'
       ? 'Nothing blocked yet — add a site below.'
-      : 'Whitelist is empty — everything will be blocked.';
+      : 'Whitelist is empty: with site blocking on, every site is blocked.';
     els.blockedSiteList.appendChild(hint);
   }
 
@@ -739,6 +736,7 @@ function renderSiteList() {
     cb.addEventListener('change', () => {
       sites[i].enabled = cb.checked;
       saveBlockedSites();
+      renderSessionListNote();
     });
     row.appendChild(cb);
 
@@ -765,22 +763,37 @@ function renderSiteList() {
   });
 }
 
-function addBlockedSite() {
-  let domain = els.newSiteInput.value.trim().toLowerCase();
-  if (!domain) return;
-
-  if (domain.startsWith('http://') || domain.startsWith('https://')) {
-    domain = new URL(domain).hostname;
-  }
-  domain = domain.replace(/^www\./, '');
-
-  if (!domain || domain.includes(' ') || !domain.includes('.')) return;
-
+// Mirrors getBlockerState() in background.js: a session with no active site blocks nothing.
+function renderSessionListNote() {
   const sites = listMode === 'blocklist' ? blocklistSites : whitelistSites;
-  if (sites.some(s => s.domain === domain)) return;
+  els.sessionListNote.textContent = !sites.some(s => s.enabled)
+    ? 'Focus sessions block nothing until this list has a ticked site.'
+    : listMode === 'blocklist'
+      ? 'Focus sessions always block this list.'
+      : 'Focus sessions always block every site except the ticked ones.';
+}
+
+function showSiteError(text) {
+  els.siteError.textContent = text;
+  els.siteError.hidden = !text;
+}
+
+function addBlockedSite() {
+  if (!els.newSiteInput.value.trim()) return;
+  const domain = siteHost(els.newSiteInput.value);
+  if (!/^[\w-]+(\.[\w-]+)+$/.test(domain)) {
+    showSiteError('Enter a site address like example.com.');
+    return;
+  }
+  const sites = listMode === 'blocklist' ? blocklistSites : whitelistSites;
+  if (sites.some(s => s.domain === domain)) {
+    showSiteError(domain + ' is already on this list.');
+    return;
+  }
 
   sites.push({ domain, enabled: true });
   els.newSiteInput.value = '';
+  showSiteError('');
   saveBlockedSites();
   renderSiteList();
 }
@@ -792,19 +805,16 @@ async function saveBlockedSites() {
 async function loadBlockedSites() {
   const result = await chrome.storage.local.get(['blocklistSites', 'whitelistSites', 'listMode', 'blockEnabled']);
 
-  if (result.blocklistSites && result.blocklistSites.length > 0) {
-    blocklistSites = result.blocklistSites.map(s => typeof s === 'string' ? { domain: s, enabled: true } : s);
+  const parse = sites => sites.map(s => typeof s === 'string' ? { domain: s, enabled: true } : s)
+    .map(s => ({ ...s, domain: siteHost(s.domain) || s.domain }));
+
+  if (Array.isArray(result.blocklistSites)) {
+    blocklistSites = parse(result.blocklistSites);
   } else {
     blocklistSites = DEFAULT_BLOCKED_SITES.map(s => ({ ...s }));
     await chrome.storage.local.set({ blocklistSites });
   }
-
-  if (result.whitelistSites && result.whitelistSites.length > 0) {
-    whitelistSites = result.whitelistSites.map(s => typeof s === 'string' ? { domain: s, enabled: true } : s);
-  } else {
-    whitelistSites = [];
-    await chrome.storage.local.set({ whitelistSites });
-  }
+  whitelistSites = parse(result.whitelistSites || []);
 
   listMode = result.listMode || 'blocklist';
   els.blockEnabled.checked = result.blockEnabled || false;
@@ -830,6 +840,7 @@ function updateListModeUI() {
   // Fix 5: announce selected state to assistive tech
   els.modeBlocklist.setAttribute('aria-pressed', listMode === 'blocklist');
   els.modeWhitelist.setAttribute('aria-pressed', listMode === 'whitelist');
+  showSiteError('');
   els.newSiteInput.placeholder = listMode === 'blocklist' ? 'Add site to block' : 'Add site to allow';
   renderSiteList();
 }
@@ -1015,6 +1026,7 @@ els.modeWhitelist.addEventListener('click', () => {
   updateListModeUI();
 });
 
+els.newSiteInput.addEventListener('input', () => showSiteError(''));
 els.newSiteInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') addBlockedSite();
 });
@@ -1083,14 +1095,7 @@ function renderCheckinStatus(status) {
     els.checkinStatus.textContent = 'Off';
     return;
   }
-  if (status.nextTime) {
-    const d = new Date(status.nextTime);
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mm = String(d.getMinutes()).padStart(2, '0');
-    els.checkinStatus.textContent = 'Next ' + hh + ':' + mm + ' · ' + status.remaining + ' left today';
-  } else {
-    els.checkinStatus.textContent = 'Done for today';
-  }
+  els.checkinStatus.textContent = status.remaining ? status.remaining + ' left today' : 'Done for today';
 }
 
 function populateCheckinInputs(cfg) {
@@ -1161,11 +1166,16 @@ els.checkinEnabled.addEventListener('change', saveCheckin);
 function updateTabVisibility() {
   var tabIds = ['timer', 'modulation', 'block', 'themes'];
   tabIds.forEach(function(tab) {
-    var label = document.getElementById('label' + tab.charAt(0).toUpperCase() + tab.slice(1));
-    var panel = document.getElementById('panel' + tab.charAt(0).toUpperCase() + tab.slice(1));
+    var name = tab.charAt(0).toUpperCase() + tab.slice(1);
+    var label = document.getElementById('label' + name);
+    var panel = document.getElementById('panel' + name);
+    var homeCard = document.getElementById('card' + name);
     var visible = enabledTabs.indexOf(tab) !== -1;
     if (label) label.style.display = visible ? '' : 'none';
     if (panel) panel.style.display = visible ? '' : 'none';
+    if (homeCard) homeCard.hidden = !visible;
+    // Arrow keys skip disabled radios; otherwise they would land on the hidden tab.
+    document.getElementById('tab' + name).disabled = !visible;
   });
 }
 
@@ -1186,7 +1196,7 @@ async function saveTabVisibility() {
 
 async function loadTabVisibility() {
   var result = await chrome.storage.local.get('enabledTabs');
-  if (result.enabledTabs && result.enabledTabs.length > 0) {
+  if (Array.isArray(result.enabledTabs)) {
     enabledTabs = result.enabledTabs;
   } else {
     enabledTabs = ['timer', 'modulation', 'block', 'themes'];
@@ -1281,7 +1291,7 @@ function updateUnlockButton() {
       renderThemes();
     }
     els.unlockBtn.disabled = true;
-    els.unlockBtn.className = "unlock-btn all-unlocked";
+    els.unlockBtn.classList.add("all-unlocked");
     els.unlockBtn.textContent = "All themes unlocked!";
     if (cooldownInterval) {
       clearInterval(cooldownInterval);
@@ -1293,7 +1303,6 @@ function updateUnlockButton() {
   const remaining = cooldownUntil - Date.now();
   if (remaining <= 0) {
     els.unlockBtn.disabled = false;
-    els.unlockBtn.className = "unlock-btn";
     els.unlockBtn.textContent = "Roll!";
     if (cooldownInterval) {
       clearInterval(cooldownInterval);
@@ -1301,7 +1310,6 @@ function updateUnlockButton() {
     }
   } else {
     els.unlockBtn.disabled = true;
-    els.unlockBtn.className = "unlock-btn";
     const totalSec = Math.ceil(remaining / 1000);
     const h = Math.floor(totalSec / 3600);
     const m = Math.floor((totalSec % 3600) / 60);

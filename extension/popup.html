@@ -129,7 +129,17 @@
     .controls { }
     .controls.enabled { }
 
-    input[name="tab"] { display: none; }
+    /* Out of sight but focusable: arrow keys switch tabs */
+    input[name="tab"] { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+    #tabHome:focus-visible ~ .tab-bar label[for="tabHome"],
+    #tabTimer:focus-visible ~ .tab-bar label[for="tabTimer"],
+    #tabModulation:focus-visible ~ .tab-bar label[for="tabModulation"],
+    #tabBlock:focus-visible ~ .tab-bar label[for="tabBlock"],
+    #tabThemes:focus-visible ~ .tab-bar label[for="tabThemes"],
+    #tabSettings:focus-visible ~ .tab-bar label[for="tabSettings"] {
+      outline: 2px solid var(--accent-ink);
+      outline-offset: 1px;
+    }
     .tab-panel { display: none; }
     /* Active tab pill gloss: aero.css */
     #tabHome:checked ~ #controls #panelHome { display: block; }
@@ -391,6 +401,12 @@
     }
     .add-site-row input { flex: 1; padding: 6px 8px; font-size: 13px; }
 
+    .site-error {
+      margin-top: 6px;
+      font-size: 12px;
+      color: var(--danger-text);
+    }
+
     .timer-section {
       padding: 12px;
       border-radius: var(--radius-card);
@@ -550,6 +566,8 @@
       position: relative;
       overflow: hidden;
     }
+    .home-card[hidden] { display: none; }
+    .home-grid:has(> .action-card[hidden]) > .action-card { grid-column: 1 / -1; }
     .home-card:hover {
       filter: brightness(1.12);
       border-color: var(--accent);
@@ -911,7 +929,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/></svg>
       <span class="tab-caption">Timer</span>
     </label>
-    <label for="tabModulation" class="tab-label" id="labelModulation" aria-label="Modulation tab">
+    <label for="tabModulation" class="tab-label" id="labelModulation" aria-label="AM tab">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></svg>
       <span class="tab-caption">AM</span>
     </label>
@@ -925,7 +943,7 @@
     </label>
     <label for="tabSettings" class="tab-label" id="labelSettings" aria-label="Settings tab">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg>
-      <span class="tab-caption">More</span>
+      <span class="tab-caption">Settings</span>
     </label>
   </div>
 
@@ -936,9 +954,9 @@
       </div>
       <div class="home-grid">
         <div class="home-card aero-pane card-tint-timer action-card" id="cardTimer" data-goto="Timer" role="button" tabindex="0" title="Open timer">
-          <span class="card-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="14" r="8"/><line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/></svg>Focus timer</span>
+          <span class="card-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="14" r="8"/><line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/></svg>Timer</span>
           <div class="card-body">
-            <span class="home-value" id="homeCountdown">00:00</span>
+            <span class="home-value" id="homeCountdown">10:00</span>
             <button class="card-play aero-btn" id="homeTimerPlay" title="Start timer">
               <svg class="ic-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3" fill="currentColor" stroke="none"/></svg>
               <svg class="ic-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/></svg>
@@ -946,11 +964,11 @@
             </button>
           </div>
         </div>
-        <div class="home-card aero-pane card-tint-am action-card" id="cardModulation" data-goto="Modulation" role="button" tabindex="0" title="Open AM modulation">
-          <span class="card-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></svg>AM modulation</span>
+        <div class="home-card aero-pane card-tint-am action-card" id="cardModulation" data-goto="Modulation" role="button" tabindex="0" title="Open AM">
+          <span class="card-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></svg>AM</span>
           <div class="card-body">
             <span class="home-value" id="homeAmState">Off</span>
-            <button class="card-play aero-btn" id="homeAmPlay" title="Start AM modulation">
+            <button class="card-play aero-btn" id="homeAmPlay" title="Start AM">
               <svg class="ic-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3" fill="currentColor" stroke="none"/></svg>
               <svg class="ic-stop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></svg>
             </button>
@@ -1059,9 +1077,9 @@
     </div>
 
     <div class="tab-panel" id="panelModulation">
-      <button id="captureBtn" class="start aero-strip" title="Capture tab audio for modulation">
+      <button id="captureBtn" class="start aero-strip" title="Turn AM on or off for this tab">
         <span class="status-dot" aria-hidden="true"></span>
-        <span class="capture-action">Tab audio</span>
+        <span class="capture-action">AM</span>
         <span id="captureTarget">No tab captured</span>
       </button>
       <div class="section-box aero-pane-lite">
@@ -1164,18 +1182,20 @@
             <span class="slider"></span>
           </label>
         </div>
-        <div id="siteBlockingControls" class="site-blocking-controls enabled">
-          <div class="blocking-caption" style="margin-top:0;">List mode:</div>
-          <div class="mode-toggle aero-seg" style="margin-bottom:8px;">
-            <button id="modeBlocklist" class="active">Blocklist</button>
-            <button id="modeWhitelist">Whitelist</button>
-          </div>
-          <div id="blockedSiteList"></div>
-          <div class="add-site-row">
-            <input type="text" id="newSiteInput" class="aero-field" name="newSite" placeholder="example.com" aria-label="Add site domain" autocomplete="off">
-            <button id="addSiteBtn" class="timer-btn aero-btn primary" style="font-size:12px; white-space:nowrap;">+ Add</button>
-          </div>
+        <div class="blocking-caption">List mode:</div>
+        <div class="mode-toggle aero-seg" style="margin-bottom:8px;">
+          <button id="modeBlocklist" class="active">Blocklist</button>
+          <button id="modeWhitelist">Whitelist</button>
+        </div>
+        <div id="blockedSiteList"></div>
+        <div class="add-site-row">
+          <input type="text" id="newSiteInput" class="aero-field" name="newSite" placeholder="example.com" aria-label="Add site domain" aria-describedby="siteError" autocomplete="off">
+          <button id="addSiteBtn" class="timer-btn aero-btn primary" style="font-size:12px; white-space:nowrap;">+ Add</button>
+        </div>
+        <div id="siteError" class="site-error" role="alert" hidden></div>
+        <div id="sessionListNote" class="blocking-caption"></div>
 
+        <div id="siteBlockingControls" class="site-blocking-controls enabled">
           <div class="blocking-divider">
             <div class="blocking-caption" style="margin-top:0;">When a blocked site is opened:</div>
             <div class="mode-toggle aero-seg">
@@ -1266,7 +1286,7 @@
           <label class="toggle-row" style="margin-bottom:6px;">
             <input type="checkbox" class="tab-toggle" data-tab="modulation" checked>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></svg>
-            Modulation
+            AM
           </label>
           <label class="toggle-row" style="margin-bottom:6px;">
             <input type="checkbox" class="tab-toggle" data-tab="block" checked>
@@ -1297,6 +1317,7 @@
   <script src="theme-data.js"></script>
   <script src="track-sprite.js"></script>
   <script src="backup.js"></script>
+  <script src="shared.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

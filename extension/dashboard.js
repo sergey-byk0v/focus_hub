@@ -578,7 +578,7 @@
 
   const QUEST_MIN = 3;
   const QUEST_ROWS = [
-    { color: '#ef5350', hint: 'The one that matters most' },
+    { color: '#ef5350', hint: 'First' },
     { color: '#ff9800', hint: 'Second' },
     { color: '#42a5f5', hint: 'Third' },
     { color: '#66bb6a', hint: 'One more' },
@@ -620,6 +620,11 @@
     row.dataset.id = quest.id;
     row.style.setProperty('--c', QUEST_ROWS[i].color);
 
+    const n = document.createElement('span');
+    n.className = 'quest-n';
+    n.textContent = 'Q' + i;
+    row.appendChild(n);
+
     const cb = document.createElement('input');
     cb.type = 'checkbox';
     cb.className = 'quest-check';
@@ -633,10 +638,6 @@
     text.setAttribute('role', 'button');
     row.appendChild(text);
 
-    const n = document.createElement('span');
-    n.className = 'quest-n';
-    n.textContent = 'Q' + i;
-    row.appendChild(n);
     return row;
   }
 
@@ -1981,7 +1982,7 @@
   }
 
   $('goto-reading').addEventListener('click', function () {
-    location.href = chrome.runtime.getURL('reading-list.html');
+    showExtensionPage('reading-list.html');
   });
 
   // ==================== Init ====================

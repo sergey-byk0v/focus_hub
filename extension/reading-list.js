@@ -44,8 +44,13 @@
     render();
   }
 
-  async function save() {
-    await chrome.storage.local.set({ savedArticles: articles });
+  // Every edit is drawn from here, also those made by the right-click menu or another tab.
+  chrome.storage.onChanged.addListener(function (changes, area) {
+    if (area === 'local' && changes.savedArticles) load();
+  });
+
+  function sameArticle(a) {
+    return function (x) { return x && x.url === a.url && x.addedAt === a.addedAt; };
   }
 
   function render() {
@@ -85,9 +90,11 @@
       moveBtn.className = 'btn aero-btn glass';
       moveBtn.textContent = folder === 'archive' ? 'Restore' : 'Archive';
       moveBtn.addEventListener('click', async function () {
-        a.status = folder === 'archive' ? 'active' : 'archived';
-        await save();
-        await load();
+        const status = isArchived(a) ? 'active' : 'archived';
+        await editSavedArticles(function (saved) {
+          const stored = saved.find(sameArticle(a));
+          if (stored) stored.status = status;
+        });
       });
       const removeBtn = document.createElement('button');
       removeBtn.className = 'btn-icon-danger';
@@ -95,14 +102,10 @@
       removeBtn.title = 'Remove';
       removeBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
       removeBtn.addEventListener('click', async function () {
-        var idx = articles.indexOf(a);
-        if (idx > -1) {
-          articles.splice(idx, 1);
-        } else {
-          articles = articles.filter(function (x) { return x.url !== a.url; });
-        }
-        await save();
-        await load();
+        await editSavedArticles(function (saved) {
+          const i = saved.findIndex(sameArticle(a));
+          if (i > -1) saved.splice(i, 1);
+        });
       });
       actions.appendChild(openBtn);
       actions.appendChild(moveBtn);
@@ -119,14 +122,11 @@
     var u = (addUrlEl.value || '').trim();
     if (!u) return;
     if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
-    if (articles.find(function (a) { return a.url === u; })) {
-      addUrlEl.value = '';
-      return;
-    }
-    articles.unshift({ title: u, url: u, addedAt: Date.now(), status: 'active' });
     addUrlEl.value = '';
-    await save();
-    await load();
+    await editSavedArticles(function (saved) {
+      if (saved.some(function (a) { return a && a.url === u; })) return;
+      saved.unshift({ title: u, url: u, addedAt: Date.now(), status: 'active' });
+    });
   });
 
   if (folderActiveBtn) folderActiveBtn.addEventListener('click', function () {
@@ -200,7 +200,7 @@
       var rows = text.split(/\r?\n/);
       var start = 0;
       if (rows.length > 0 && looksLikeHeader(splitCsvLine(rows[0]))) start = 1;
-      var added = 0;
+      var imported = [];
       for (var i = start; i < rows.length; i++) {
         if (!rows[i] || !rows[i].trim()) continue;
         var cells = splitCsvLine(rows[i]);
@@ -208,20 +208,21 @@
         if (!u) continue;
         if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
         if (!/^https?:\/\/[^\/\s]+\.[^\/\s]+/i.test(u)) continue;
-        if (articles.find(function (a) { return a && a.url === u; })) continue;
         var status = cells.length > 1 ? parseActiveFlag(cells[1]) : 'active';
-        articles.unshift({ title: u, url: u, addedAt: Date.now(), status: status });
-        added++;
+        imported.push({ title: u, url: u, addedAt: Date.now(), status: status });
       }
       importCsvInput.value = '';
-      if (added > 0) { await save(); }
-      await load();
+      await editSavedArticles(function (saved) {
+        imported.forEach(function (item) {
+          if (!saved.some(function (a) { return a && a.url === item.url; })) saved.unshift(item);
+        });
+      });
     };
     reader.readAsText(file);
   });
 
   if (backDashboardBtn) backDashboardBtn.addEventListener('click', function () {
-    location.href = chrome.runtime.getURL('dashboard.html');
+    showExtensionPage('dashboard.html');
   });
 
   const addManual = document.getElementById('add-url');

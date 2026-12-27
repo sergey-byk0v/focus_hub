@@ -1,57 +1,57 @@
 # Handoff (updated 2026-12-24)
 
 ## Goal
-Run the working day from the dashboard: a short disposable quest list, blocking that switches on by itself
-while focusing, and check-ins that can be answered. Nothing below is committed or released (last commit 5d1082b/c50c87f).
+Every screen of the extension was reviewed. Sergey approved fixing the bugs and the wrong names and places;
+he reviews the result himself. The baseline is commit cbd7d99. **Everything below is uncommitted**, and the version is not bumped.
 
-## Built 2026-12-24
-**Dashboard panels** (`extension/dashboard.*`)
-- "Plan" is now "To-dos" (storage keys unchanged). Notes panel removed; its `dashboardNotes` data stays in storage and backups.
-- "Daily quests": one list, 3 rows, "+ one more" up to 5, click to edit, Enter goes to the next row, tick, Clear with undo.
-  Drag a quest onto the timeline to make a 30 min slot; the quest stays and the two are not linked.
-- A task or quest dropped at the very end of the day is now cut at 24:00. Before, such a slot vanished on reload.
+## Fixed 2026-12-24 (after cbd7d99)
+**New file `extension/shared.js`** (worker, popup, dashboard, reading list): `siteHost()`, `editSavedArticles()`, `showExtensionPage()`.
 
-**Focus session blocking** (`background.js`, `block.*`; Gotcha 25)
-- While the stopwatch runs and a dashboard is open, the active site list is hard blocked, also with the switch off.
-  Site approvals pause; the focus-music tab keeps working; tabs already open are left alone until they navigate.
-- Ends on Stop, when the last dashboard closes, crashes or moves to another page, and after a browser restart.
-- Reloading the dashboard no longer ends the session (it did before).
-- Block page: "Focus session running" with Go back or Close tab; after the session it offers Continue to site.
-  Logged as outcome `session`, shown apart from proceeded and dismissed.
-- Site lists have one source now, `blocklistSites` / `whitelistSites` (Gotcha 2). The derived `*Domains` keys are gone.
+Bugs
+- Dashboard "Reading list" opens or shows its own tab; the focus session goes on. The way back shows the open dashboard.
+- Reading list edits apply to the stored list of that moment (Gotcha 26); the page refreshes by itself.
+- An emptied blocklist stays empty. All four popup tabs can be hidden.
+- Hard block page: "Go back" or "Close tab", keeps the window, no Statistics. Visits there are still not logged.
+- Check-ins: no second plan on the same day; "Done for today" appears (Gotcha 17).
+- Timer notice: "Timer finished", AM only if it was on. Presets restore the Low/High filter.
+- Site list: addresses with a path are stored and matched as the host; bad and duplicate entries get a message.
+- Right-click menu: separate items for page and link; a link is saved under its address.
+- Hiding Timer or AM hides its Home card. Tab bar works with the keyboard. "Roll!" and the article buttons look right.
 
-**Check-ins** (`background.js`, `popup.*`, Gotcha 17)
-- Notification buttons "On task" and "Drifted". Stays up to 10 min, the next prompt replaces it. Every prompt is logged in
-  `checkinLog`, unanswered ones too, with whether a session was on. Popup shows today's three counts.
+Names and places
+- Block tab: list and list mode always visible, one line on what focus sessions do with the list.
+- "Timer", "AM", "Settings" everywhere (Gotcha 27). Home shows the length Start will use. Check-ins: "2 left today".
+- Twitch: "Hide Recommended Channels".
 
-**Earlier the same day: seven defects fixed** (whitelist with blocking off, timer cap, chrome:// blocking, 15 s approvals,
-"Never mind", undo, backup export/import and no focusLog pruning). Gotchas 2, 7, 20, 23, 24.
-
-## Uncommitted from 2026-12-14 to 12-17 (also in the working tree)
-Responsive width tiers, 1 Hz ticker (38.6 to 2.5 % of one core while running), hiker sprite, 5/7-day weekly goal,
-foldable Goals card, no stopwatch pause.
+## Notice on existing installs
+- A stored `facebook.com/reels` did nothing before. It now blocks all of facebook.com.
 
 ## Verify
-Scratchpad `C:\Users\s_bykov\AppData\Local\Temp\claude\s\529433618594\scratchpad\feat`, all in headless Chrome: `bash all.sh`.
-- New: t_quests 40, t_widths 21, t_note 7, t_session 30, t_life 27, t_checkin 22.
-- Older scripts with changed assertions: verify_nonotes (verify.mjs without the Notes checks), t_dismiss2 and t_backup2
-  (seed or read the site lists instead of the removed `*Domains` keys).
+`C:\Users\s_bykov\AppData\Local\Temp\claude\s\529433618594\scratchpad`, headless Chrome.
+- `uifix`: `node t_pages.mjs` (also t_list, t_bg, t_popup, t_blockpage); add `before` to run against cbd7d99. `shots` has the screens.
+- `feat`: `bash all.sh`. Three scripts have checks that changed on purpose; their adapted copies are
+  `uifix/r_life2.mjs`, `r_dismiss3.mjs`, `r_verify2.mjs`.
 - Expected failure: `log pruned to 60 days on write` (pruning was removed on purpose).
+- `t_block` can fail one check now and then because a block comes late; the old code did the same. `uifix/t_miss.mjs` measures it.
 
 ## Needs a look by Sergey
-- How Windows 11 shows the check-in buttons. chrome://extensions > Focus Hub > "service worker" > Console, run
+- The real toolbar popup, the right-click menu and the notices on screen (tests call the handlers).
+- Windows 11 check-in buttons: chrome://extensions > Focus Hub > "service worker" > Console, run
   `handleCheckinDue()`, then press a button. This writes one real entry to `checkinLog`.
-- Native file picker for backup import, and the real toolbar popup (tests open popup.html in a tab).
+- Native file picker for backup import.
 
 ## Known gaps
 - An allowed URL that server-redirects to a blocked site is not blocked (Gotcha 7), also during a session.
 - Typing a blocked address in the only dashboard tab leaves the dashboard, so it ends the session.
-- Statistics toggle on the plain hard block page (`mode=block`) does nothing (was so before).
+- With the AM or Timer tab hidden while it runs, the popup has no control for it until the tab is shown again.
+- Popup buttons "Dashboard" and "Reading list" still open a new tab each time.
 - Popup hiker ink is hardcoded #e9ebe9, probably low contrast on light themes.
 - Short windows squeeze the lower panels; they scroll.
 
 ## Open decisions for Sergey
 - Release: version bump, zip, commit, push.
+- Removals and folding from the UI review: AM's greyed controls, the Block tab's "Open reading list", Deep Clean switches and
+  counts, suggestions editor, check-in Save, the two add-card buttons, reading list delete icon and CSV, spacing.
 - Timed passes for blocked sites; the other ideas from the review.
 - Audio during a focus session: he said not to start it for now.
 - Density: timeline full height (layout A, current) or layout C.
